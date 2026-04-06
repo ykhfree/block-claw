@@ -1,0 +1,104 @@
+Metadata-Version: 2.4
+Name: blockclaw
+Version: 0.1.0
+Summary: AI Agent blockchain plugin — access any chain from any AI framework
+License-Expression: MIT
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: pydantic>=2.0
+Requires-Dist: pydantic-settings>=2.0
+Provides-Extra: solana
+Requires-Dist: solders>=0.20; extra == "solana"
+Requires-Dist: solana>=0.30; extra == "solana"
+Provides-Extra: evm
+Requires-Dist: web3>=6.0; extra == "evm"
+Requires-Dist: eth-account>=0.10; extra == "evm"
+Provides-Extra: sui
+Requires-Dist: pysui>=0.40; extra == "sui"
+Provides-Extra: ledger
+Requires-Dist: hidapi>=0.14; extra == "ledger"
+Provides-Extra: langchain
+Requires-Dist: langchain-core>=0.2; extra == "langchain"
+Provides-Extra: agent
+Requires-Dist: langgraph>=0.1; extra == "agent"
+Requires-Dist: langchain-core>=0.2; extra == "agent"
+Provides-Extra: all
+Requires-Dist: blockclaw[agent,evm,langchain,ledger,solana,sui]; extra == "all"
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.23; extra == "dev"
+Requires-Dist: ruff>=0.4; extra == "dev"
+
+# BlockClaw
+
+**OpenClaw-style AI Blockchain Autonomous Agent with Ledger Support**
+
+A framework that allows AI to safely perform blockchain operations through natural language commands.  
+Supports both **Software Wallet** and **Ledger Hardware Wallet**.
+
+## Key Features
+- Perform blockchain operations via natural language commands
+- Software Wallet + Ledger Hardware Wallet support
+- Wallet Abstraction Layer for high extensibility
+- LangGraph-based stateful Agent
+- Solana Devnet-centric design (multi-chain expansion planned)
+
+## Implemented Features
+
+### Wallet System
+- `wallet/base.py` — Abstract Wallet interface
+- `wallet/software.py` — Private key-based Software Wallet
+- `wallet/ledger.py` — Ledger hardware wallet integration
+- `wallet/manager.py` — Unified Software/Ledger management (runtime switching)
+
+### Core System
+- `agent/core.py` — LangGraph-based AI Agent (Tool Calling integration)
+- `core/rpc_manager.py` — RPC connection management and health check
+- `onchain/solana_client.py` — Solana-specific client
+- `onchain/tools.py` — LangChain Tools (`get_balance`, `swap_token`, `create_wallet`)
+
+### Configuration & Execution
+- `config/settings.py` — ENV-based secure configuration
+- `main.py` — Agent execution entry point
+- `.env.example` — Environment variable template
+
+## Project Structure
+```bash
+BlockClaw/
+├── main.py
+├── agent/core.py
+├── wallet/
+│   ├── base.py
+│   ├── software.py
+│   ├── ledger.py
+│   └── manager.py
+├── core/rpc_manager.py
+├── onchain/
+│   ├── tools.py
+│   └── solana_client.py
+├── config/settings.py
+├── PROJECT_STATUS.md
+├── requirements.txt
+└── README.md
+```
+
+## Tech Stack
+- **Language**: Python 3.11+
+- **Agent**: LangGraph + LangChain
+- **Blockchain**: Solana (solders), Web3.py
+- **Hardware**: hid (Ledger)
+- **Others**: pydantic, python-dotenv
+
+## How to Run
+```bash
+cd BlockClaw
+python3 -m pip install -r requirements.txt
+python3 main.py
+```
+
+---
+
+**Current Status**: MVP nearly complete (~88%)  
+**Next Goals**: Full LLM integration + Enhanced RPC calls + Long-term memory system
+
+**Date**: April 6, 2026

@@ -1,73 +1,72 @@
 # BlockClaw Project Status
 
-**최종 업데이트:** 2026년 4월 6일
+**Last Updated:** April 6, 2026
 
-## 1. 프로젝트 개요
-- **프로젝트 이름**: BlockClaw
-- **목적**: OpenClaw 스타일의 AI Blockchain Autonomous Agent
-- **추가 요구사항**: Ledger 하드웨어 월렛 지원
-- **목표**: AI가 자연어로 블록체인 작업을 안전하게 수행할 수 있는 프레임워크
-
----
-
-## 2. 현재까지 완료된 작업
-
-### ✅ 완료된 모듈
-- **Wallet 시스템 전체**
-  - `wallet/base.py` — 추상 인터페이스
-  - `wallet/software.py` — Software Wallet 구현
-  - `wallet/ledger.py` — Ledger 하드웨어 월렛 지원
-  - `wallet/manager.py` — Wallet 통합 관리자 (Software + Ledger 전환 가능)
-
-- **설정 및 매니저**
-  - `config/settings.py` — 안전한 설정 구조 (ENV, RPC 분리)
-  - `core/rpc_manager.py` — RPC 연결 관리 + Health Check
-  - `onchain/solana_client.py` — Solana 연동 클라이언트
-  - `onchain/tools.py` — LangChain Tool (get_balance, swap, create_wallet)
-
-- **Agent Core**
-  - `agent/core.py` — LangGraph 기반 Agent (Wallet + Tools + SolanaClient 연동 완료)
-
-- **기타**
-  - `main.py`
-  - `README.md`
-  - `.env.example`
-  - `PROJECT_STATUS.md`
+## 1. Project Overview
+- **Project Name**: BlockClaw
+- **Purpose**: AI Agent blockchain plugin — access any chain from any AI framework
+- **Goal**: Let AI agents safely perform blockchain operations via natural language
 
 ---
 
-## 3. 현재 프로젝트 완성도: **약 88%**
+## 2. Architecture Refactoring (Completed)
 
-**완료된 주요 기능**:
-- Wallet Abstraction (Software + Ledger)
-- Tool Calling 구조
-- RPC 관리 시스템
-- Solana Client 연동
-- Agent와 모든 모듈 연결
+Migrated from monolithic agent framework to 3-layer plugin architecture:
 
-**아직 남은 작업**:
-- 실제 RPC 호출 강화 (현재는 Mock)
-- ChromaDB를 이용한 장기 메모리 시스템
-- 에러 처리 및 로깅 체계화
-- 테스트 코드 작성
-- Mainnet 전환 준비
+### Layer 1: Core (framework-agnostic)
+- `blockclaw/types.py` — ChainId, Network, TokenAmount, TransactionResult
+- `blockclaw/errors.py` — Exception hierarchy
+- `blockclaw/config.py` — Pydantic Settings (zero side effects)
+- `blockclaw/wallet/` — BaseWallet Protocol, SoftwareWallet, LedgerWallet, WalletManager
+- `blockclaw/chains/` — ChainClient Protocol, ChainRegistry, Solana/EVM/Sui clients
+- `blockclaw/rpc/` — RPCManager
+- `blockclaw/tools/` — ToolDefinition dataclasses, ToolExecutor, BlockClawToolkit
 
----
+### Layer 2: Framework Adapters
+- `blockclaw/adapters/langchain.py` — LangChain StructuredTool conversion
+- `blockclaw/adapters/openai.py` — OpenAI function calling schema + handler
+- `blockclaw/adapters/crewai.py` — CrewAI adapter (stub)
+- `blockclaw/adapters/autogen.py` — AutoGen adapter (stub)
 
-## 4. 기술 스택
-- LangGraph + LangChain
-- solders (Solana)
-- hid (Ledger)
-- Python 3.11+
+### Layer 3: Self-contained Agent (optional)
+- `blockclaw/agent/core.py` — LangGraph-based BlockClawAgent
 
 ---
 
-**다음 우선 작업**:
-1. `main.py` 실행 테스트
-2. 실제 Solana Devnet RPC 연동 강화
-3. Ledger 실제 테스트 환경 구성
+## 3. Current Completion: ~60% (architecture done, implementations mock)
+
+**Completed**:
+- Full plugin architecture with DI support
+- Wallet abstraction (Protocol-based, Software + Ledger)
+- Multi-chain structure (Solana, Ethereum, Base, Sui)
+- Framework-agnostic tool definitions
+- LangChain and OpenAI adapters (working)
+- 71 passing tests
+- pyproject.toml with optional dependencies
+
+**Remaining**:
+- Real RPC calls (currently mock)
+- Real Ledger APDU commands
+- LLM-based tool selection in agent (currently keyword matching)
+- ChromaDB long-term memory
+- CrewAI/AutoGen adapter implementation
+- Real DEX integration (Jupiter, Uniswap)
 
 ---
-**작성일**: 2026-04-06  
-**작업 모드**: Safety-First + Hardware Wallet Support
-**현재 상태**: MVP 기반 거의 완성
+
+## 4. Tech Stack
+- Python 3.10+ / pydantic / pydantic-settings
+- LangGraph + LangChain (optional)
+- solders (Solana) / web3.py (EVM) / hidapi (Ledger)
+- pytest + ruff
+
+---
+
+**Next Priority**:
+1. Solana real RPC integration (getBalance, sendTransaction)
+2. LLM provider integration for agent tool selection
+3. Jupiter DEX swap integration
+
+---
+**Date**: 2026-04-06  
+**Work Mode**: Plugin-First + Safety-First

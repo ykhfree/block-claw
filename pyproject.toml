@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blockclaw"
+version = "0.1.0"
+description = "AI Agent blockchain plugin — access any chain from any AI framework"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+]
+
+[project.optional-dependencies]
+solana = ["solders>=0.20", "solana>=0.30"]
+evm = ["web3>=6.0", "eth-account>=0.10"]
+sui = ["pysui>=0.40"]
+ledger = ["hidapi>=0.14"]
+langchain = ["langchain-core>=0.2"]
+llm-openai = ["openai>=1.0"]
+llm-anthropic = ["anthropic>=0.30"]
+llm-google = ["google-genai>=1.0"]
+llm = ["blockclaw[llm-openai,llm-anthropic,llm-google]"]
+agent = ["openai>=1.0"]
+all = ["blockclaw[solana,evm,sui,ledger,langchain,llm,agent]"]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.4",
+]
+
+[tool.setuptools.packages.find]
+include = ["blockclaw*"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

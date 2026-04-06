@@ -1,29 +1,33 @@
 # BlockClaw - AI Blockchain Agent
-# 메인 실행 파일
+# Main entry point
 
-from agent.core import BlockClawAgent
 import asyncio
 
+from blockclaw.agent.core import BlockClawAgent
+
+
 async def main():
-    agent = BlockClawAgent()
-    print("🦾 BlockClaw Agent가 시작되었습니다.")
-    print("자연어 명령을 입력하세요. (종료: exit)\n")
-    
+    agent = BlockClawAgent(chains=["solana"])
+    print("BlockClaw Agent has started.")
+    print(f"Model: {agent._config.llm_model}")
+    print("Enter a natural language command. (exit to quit)\n")
+
     while True:
         try:
             user_input = input("You: ")
-            if user_input.lower() in ['exit', 'quit', '종료']:
-                print("BlockClaw를 종료합니다.")
+            if user_input.lower() in ["exit", "quit"]:
+                print("Shutting down BlockClaw.")
                 break
-                
+
             response = await agent.process(user_input)
             print(f"BlockClaw: {response}\n")
-            
+
         except KeyboardInterrupt:
-            print("\nBlockClaw를 종료합니다.")
+            print("\nShutting down BlockClaw.")
             break
         except Exception as e:
-            print(f"오류 발생: {e}")
+            print(f"Error occurred: {e}")
+
 
 if __name__ == "__main__":
     asyncio.run(main())
