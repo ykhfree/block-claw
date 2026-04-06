@@ -33,6 +33,11 @@ class SoftwareWallet:
 
             kp = Keypair.from_base58_string(self._private_key)
             self._address = str(kp.pubkey())
+        elif self._chain == ChainId.TRON:
+            from tronpy.keys import PrivateKey
+
+            pk = PrivateKey(bytes.fromhex(self._private_key))
+            self._address = pk.public_key.to_base58check_address()
         else:
             from eth_account import Account
 
@@ -47,6 +52,22 @@ class SoftwareWallet:
             kp = Keypair()
             self._private_key = kp.secret().hex()
             self._address = str(kp.pubkey())
+        elif self._chain == ChainId.TRON:
+            try:
+                from tronpy.keys import PrivateKey
+
+                pk = PrivateKey.random()
+                self._private_key = pk.hex()
+                self._address = pk.public_key.to_base58check_address()
+            except ImportError:
+                import secrets
+
+                self._private_key = secrets.token_hex(32)
+                self._address = "T" + secrets.token_hex(16)
+                logger.warning(
+                    "tronpy not installed — generated placeholder Tron wallet. "
+                    "Install blockclaw[tron] for real key derivation."
+                )
         elif self._chain in (ChainId.ETHEREUM, ChainId.BASE):
             try:
                 from eth_account import Account
@@ -85,8 +106,33 @@ class SoftwareWallet:
     def get_address(self) -> str:
         return self._address
 
-    def sign_transaction(self, transaction: Any) -> bytes:
-        raise NotImplementedError("Chain-specific signing not yet implemented")
+    def sign_transaction(self, transaction: Any) -> Any:
+        """Sign a transaction.
+        - Solana: expects MessageV0, returns VersionedTransaction
+        - EVM: returns hex private key (web3 signs externally)
+        - Tron: returns hex private key (tronpy signs externally)
+        """
+        if self._chain == ChainId.SOLANA:
+            return self._sign_solana(transaction)
+        if self._chain in (ChainId.ETHEREUM, ChainId.BASE):
+            return self._private_key
+        if self._chain == ChainId.TRON:
+            return self._private_key
+        raise NotImplementedError(f"Signing not yet implemented for {self._chain.value}")
+
+    def _sign_solana(self, message: Any) -> Any:
+        """Sign a Solana MessageV0 and return a VersionedTransaction."""
+        from solders.transaction import VersionedTransaction
+
+        kp = self._get_solana_keypair()
+        return VersionedTransaction(message, [kp])
+
+    def _get_solana_keypair(self):
+        """Recover solders Keypair from stored private key."""
+        from solders.keypair import Keypair
+
+        secret_bytes = bytes.fromhex(self._private_key)
+        return Keypair.from_seed(secret_bytes[:32])
 
     def export_private_key(self) -> str:
         """Export the private key. Use with caution."""

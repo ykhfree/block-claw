@@ -75,6 +75,8 @@ class BlockClawToolkit:
                 )
             elif chain_id == ChainId.SUI:
                 registry.register(chain_id, lambda: self._create_sui_client())
+            elif chain_id == ChainId.TRON:
+                registry.register(chain_id, lambda: self._create_tron_client())
         return registry
 
     def _create_solana_client(self):
@@ -88,6 +90,10 @@ class BlockClawToolkit:
     def _create_sui_client(self):
         from blockclaw.chains.sui.client import SuiChainClient
         return SuiChainClient(rpc_manager=self._rpc_manager)
+
+    def _create_tron_client(self):
+        from blockclaw.chains.tron.client import TronChainClient
+        return TronChainClient(rpc_manager=self._rpc_manager)
 
     def _auto_create_wallets(self, chains: list[str | ChainId] | None) -> None:
         """Auto-create software wallets for enabled chains if none were provided."""

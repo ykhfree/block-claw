@@ -13,6 +13,7 @@ class ChainId(str, Enum):
     ETHEREUM = "ethereum"
     BASE = "base"
     SUI = "sui"
+    TRON = "tron"
 
 
 class Network(str, Enum):

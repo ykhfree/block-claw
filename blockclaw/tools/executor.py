@@ -29,6 +29,7 @@ class ToolExecutor:
             "blockclaw_swap_token": self._swap_token,
             "blockclaw_create_wallet": self._create_wallet,
             "blockclaw_get_wallet_info": self._get_wallet_info,
+            "blockclaw_airdrop": self._airdrop,
         }
 
     async def execute(self, tool_name: str, **kwargs) -> str:
@@ -107,6 +108,31 @@ class ToolExecutor:
         wallet = SoftwareWallet(chain=chain_id)
         self._wallets.add_wallet(wallet)
         return f"Created {chain_id.value} wallet: {wallet.get_address()}"
+
+    async def _airdrop(self, chain: str, amount: float = 1.0) -> str:
+        chain_id = ChainId(chain)
+        if chain_id != ChainId.SOLANA:
+            return f"Airdrop is not supported for {chain_id.value} yet."
+
+        try:
+            address = self._wallets.get_address(chain_id)
+        except WalletNotFoundError:
+            return f"No wallet registered for {chain}. Create one first."
+
+        from blockclaw.chains.solana.client import SolanaChainClient
+
+        client = self._chains.get(chain_id)
+        if not isinstance(client, SolanaChainClient):
+            return "Airdrop requires SolanaChainClient."
+
+        try:
+            sig = await client.request_airdrop(address, amount)
+            return f"Airdropped {amount} SOL to {address}. TX: {sig}"
+        except Exception as e:
+            error_msg = str(e)
+            if "429" in error_msg or "Too Many" in error_msg:
+                return "Airdrop rate-limited. Devnet faucet is busy — try again in a minute."
+            return f"Airdrop failed: {error_msg}"
 
     async def _get_wallet_info(self, chain: str) -> str:
         chain_id = ChainId(chain)

@@ -17,9 +17,12 @@ class RPCConfig(BaseModel):
     solana_mainnet: str = "https://api.mainnet-beta.solana.com"
     base_testnet: str = "https://sepolia.base.org"
     base_mainnet: str = "https://mainnet.base.org"
+    ethereum_testnet: str = "https://ethereum-sepolia-rpc.publicnode.com"
     ethereum_mainnet: str = "https://eth.llamarpc.com"
     sui_devnet: str = "https://fullnode.devnet.sui.io"
     sui_mainnet: str = "https://fullnode.mainnet.sui.io"
+    tron_testnet: str = "https://nile.trongrid.io"
+    tron_mainnet: str = "https://api.trongrid.io"
 
     def get_url(self, chain: ChainId, network: Network) -> str:
         """Return the RPC URL for a given chain and network."""

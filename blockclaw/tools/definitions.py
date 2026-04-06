@@ -37,7 +37,7 @@ class ToolDefinition:
 
 CHAIN_PARAM = ToolParameter(
     "chain", "string", "Blockchain to use",
-    enum=["solana", "ethereum", "base", "sui"],
+    enum=["solana", "ethereum", "base", "sui", "tron"],
 )
 
 GET_BALANCE = ToolDefinition(
@@ -100,10 +100,27 @@ GET_WALLET_INFO = ToolDefinition(
     ],
 )
 
+AIRDROP = ToolDefinition(
+    name="blockclaw_airdrop",
+    description="Request free test tokens on a testnet/devnet. Only works on test networks.",
+    parameters=[
+        ToolParameter(
+            "chain", "string", "Blockchain to airdrop on",
+            enum=["solana"],
+        ),
+        ToolParameter(
+            "amount", "number",
+            "Amount of tokens to request (e.g. 1.0 SOL).",
+            required=False, default=1.0,
+        ),
+    ],
+)
+
 ALL_TOOLS: list[ToolDefinition] = [
     GET_BALANCE,
     SEND_TRANSACTION,
     SWAP_TOKEN,
     CREATE_WALLET,
     GET_WALLET_INFO,
+    AIRDROP,
 ]

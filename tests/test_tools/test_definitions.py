@@ -15,7 +15,7 @@ from blockclaw.tools.definitions import (
 
 class TestToolDefinitions:
     def test_all_tools_list_not_empty(self):
-        assert len(ALL_TOOLS) == 5
+        assert len(ALL_TOOLS) == 6
 
     def test_all_tools_are_tool_definitions(self):
         for tool in ALL_TOOLS:

@@ -38,7 +38,29 @@ class TestSoftwareWallet:
         w2 = SoftwareWallet(chain=ChainId.SOLANA)
         assert w1.get_address() != w2.get_address()
 
-    def test_sign_transaction_not_implemented(self):
+    def test_sign_solana_transaction(self):
+        """SoftwareWallet can sign a Solana MessageV0."""
+        from solders.hash import Hash
+        from solders.message import MessageV0
+        from solders.pubkey import Pubkey
+        from solders.system_program import TransferParams, transfer
+        from solders.transaction import VersionedTransaction
+
         w = SoftwareWallet(chain=ChainId.SOLANA)
-        with pytest.raises(NotImplementedError):
-            w.sign_transaction(b"some_tx")
+        sender = Pubkey.from_string(w.get_address())
+        receiver = Pubkey.from_string(SoftwareWallet(chain=ChainId.SOLANA).get_address())
+        ix = transfer(TransferParams(from_pubkey=sender, to_pubkey=receiver, lamports=1000))
+        msg = MessageV0.try_compile(
+            payer=sender,
+            instructions=[ix],
+            address_lookup_table_accounts=[],
+            recent_blockhash=Hash.default(),
+        )
+        signed = w.sign_transaction(msg)
+        assert isinstance(signed, VersionedTransaction)
+
+    def test_sign_evm_returns_private_key(self):
+        w = SoftwareWallet(chain=ChainId.ETHEREUM)
+        result = w.sign_transaction({"dummy": "tx"})
+        assert isinstance(result, str)
+        assert len(result) > 0
