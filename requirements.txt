@@ -1,0 +1,13 @@
+langchain
+langgraph
+langchain-core
+langchain-community
+python-dotenv
+pydantic
+web3
+solana
+requests
+chromadb
+tiktoken
+
+hidapi
