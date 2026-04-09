@@ -116,6 +116,79 @@ AIRDROP = ToolDefinition(
     ],
 )
 
+# ---------------------------------------------------------------------------
+# x402 tool definitions
+# ---------------------------------------------------------------------------
+
+X402_PAY = ToolDefinition(
+    name="blockclaw_x402_pay",
+    description="Pay for x402-protected endpoint. Sends an HTTP request and automatically "
+    "handles 402 Payment Required challenges by executing on-chain payment.",
+    parameters=[
+        ToolParameter("url", "string", "URL of the x402-protected endpoint"),
+        ToolParameter(
+            "method", "string",
+            "HTTP method (GET, POST, PUT, etc.).",
+            required=False, default="GET",
+        ),
+        ToolParameter(
+            "force_approve", "boolean",
+            "Skip approval prompt and auto-pay regardless of amount.",
+            required=False, default=False,
+        ),
+    ],
+    category="x402",
+)
+
+X402_VERIFY = ToolDefinition(
+    name="blockclaw_x402_verify",
+    description="Verify an x402 payment token (transaction hash) against on-chain data. "
+    "Checks that the payment meets the expected recipient, chain, and minimum amount.",
+    parameters=[
+        ToolParameter("payment_token", "string", "Payment token (tx hash) to verify"),
+        ToolParameter(
+            "chain", "string", "Blockchain where the payment was made",
+            enum=["solana", "ethereum", "base", "sui", "tron"],
+        ),
+        ToolParameter("recipient", "string", "Expected recipient address"),
+        ToolParameter("min_amount", "number", "Minimum amount in human-readable units"),
+        ToolParameter(
+            "token", "string",
+            "Token symbol (e.g. USDC, SOL, ETH).",
+            required=False, default="USDC",
+        ),
+    ],
+    category="x402",
+)
+
+X402_POLICY = ToolDefinition(
+    name="blockclaw_x402_policy",
+    description="View or update the x402 payment policy. Controls auto-pay limits, "
+    "allowed/blocked domains, and other spending restrictions.",
+    parameters=[
+        ToolParameter(
+            "action", "string", "View current policy or update it",
+            enum=["view", "update"],
+        ),
+        ToolParameter(
+            "max_auto_amount_usd", "number",
+            "Maximum amount (USD) to auto-pay without approval.",
+            required=False,
+        ),
+        ToolParameter(
+            "allowed_domains", "string",
+            "Comma-separated list of domains allowed for auto-pay.",
+            required=False,
+        ),
+        ToolParameter(
+            "blocked_domains", "string",
+            "Comma-separated list of domains to always deny.",
+            required=False,
+        ),
+    ],
+    category="x402",
+)
+
 ALL_TOOLS: list[ToolDefinition] = [
     GET_BALANCE,
     SEND_TRANSACTION,
@@ -123,4 +196,7 @@ ALL_TOOLS: list[ToolDefinition] = [
     CREATE_WALLET,
     GET_WALLET_INFO,
     AIRDROP,
+    X402_PAY,
+    X402_VERIFY,
+    X402_POLICY,
 ]

@@ -114,7 +114,10 @@ class TestToolExecutor:
         assert "blockclaw_get_balance" in tools
         assert "blockclaw_send_transaction" in tools
         assert "blockclaw_airdrop" in tools
-        assert len(tools) == 6
+        assert "blockclaw_x402_pay" in tools
+        assert "blockclaw_x402_verify" in tools
+        assert "blockclaw_x402_policy" in tools
+        assert len(tools) == 9
 
     @pytest.mark.asyncio
     async def test_airdrop(self, executor):

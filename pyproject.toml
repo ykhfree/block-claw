@@ -26,7 +26,8 @@ llm-anthropic = ["anthropic>=0.30"]
 llm-google = ["google-genai>=1.0"]
 llm = ["blockclaw[llm-openai,llm-anthropic,llm-google]"]
 agent = ["openai>=1.0"]
-all = ["blockclaw[solana,evm,sui,tron,ledger,langchain,llm,agent]"]
+x402 = ["httpx>=0.27"]
+all = ["blockclaw[solana,evm,sui,tron,ledger,langchain,llm,agent,x402]"]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
