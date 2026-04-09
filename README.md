@@ -137,10 +137,10 @@ pip install -e ".[all,dev]"
 
 | Provider | `BLOCKCLAW_LLM_PROVIDER` | Model example | API key env var |
 |----------|-------------------------|---------------|-----------------|
-| **xAI (Grok)** | `grok` | `grok-3-mini` | `GROK_API_KEY` |
-| **OpenAI** | `openai` | `gpt-4o` | `OPENAI_API_KEY` |
+| **xAI (Grok)** | `grok` | `grok-4-fast` | `GROK_API_KEY` |
+| **OpenAI** | `openai` | `gpt-5` | `OPENAI_API_KEY` |
 | **Anthropic (Claude)** | `claude` | `claude-sonnet-4-20250514` | `ANTHROPIC_API_KEY` |
-| **Google (Gemini)** | `gemini` | `gemini-2.0-flash` | `GOOGLE_API_KEY` |
+| **Google (Gemini)** | `gemini` | `gemini-2.5-flash` | `GOOGLE_API_KEY` |
 | **Groq** | `groq` | `llama-3.3-70b-versatile` | `GROQ_API_KEY` |
 
 Any OpenAI-compatible API also works via `BLOCKCLAW_LLM_BASE_URL`.
