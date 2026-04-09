@@ -14,8 +14,8 @@ Agent → HTTP Request → 402 Payment Required → On-chain Payment → Retry w
 ```
 
 - **Client SDK**: Detect 402 challenges, evaluate spending policy, pay on-chain, retry with proof — all in one `await client.request()`
-- **Server SDK**: Generate 402 challenges, verify payment tokens, prevent double-spend — framework-agnostic
-- **Policy Engine**: Auto-pay limits, cumulative spend caps, domain whitelist/blacklist, chain/token restrictions
+- **Server SDK**: Generate 402 challenges, verify payment tokens on-chain (recipient/amount/finality), prevent double-spend — framework-agnostic
+- **Policy Engine**: Auto-pay limits, cumulative spend caps, domain whitelist/blacklist, chain/token restrictions, USD price resolution via PriceFeed
 - **Multi-chain**: Pay with USDC/USDT on Ethereum, Base, Solana, Tron, Sui
 
 > ```
@@ -25,9 +25,9 @@ Agent → HTTP Request → 402 Payment Required → On-chain Payment → Retry w
 
 ## Features
 - **Multi-LLM**: Grok, OpenAI, Claude, Gemini, Groq — switch provider with one env var
-- **Framework-agnostic**: LangChain, OpenAI function calling, CrewAI, AutoGen, or direct SDK
+- **Framework-agnostic**: LangChain, OpenAI function calling, or direct SDK (CrewAI, AutoGen adapters coming soon)
 - **Multi-chain**: Solana, Ethereum, Base, Tron, Sui — real RPC on all chains
-- **Wallet abstraction**: Software Wallet + Ledger Hardware Wallet
+- **Wallet abstraction**: Software Wallet (Ledger Hardware Wallet experimental — APDU stub)
 - **x402 Protocol**: HTTP 402 Payment Required based blockchain micropayments (client + server SDK)
 - **Plugin-first**: `pip install` and import — no side effects, no stdout noise
 
@@ -191,7 +191,8 @@ User (natural language)
  |-- solana/        |-- base.py      |-- client.py   +-- manager.py (RPCManager)
  |-- evm/           |-- software.py  |-- server.py
  |-- tron/          |-- ledger.py    |-- policy.py
- +-- sui/           +-- manager.py   +-- types.py
+ +-- sui/           +-- manager.py   |-- pricing.py
+                                     +-- types.py
 ```
 
 External AI agents can skip BlockClawAgent and use BlockClawToolkit directly:
@@ -199,7 +200,7 @@ External AI agents can skip BlockClawAgent and use BlockClawToolkit directly:
 ```
 External AI Agent
     |
-[adapters/]        <- LangChain, OpenAI, CrewAI wrappers
+[adapters/]        <- LangChain, OpenAI wrappers (CrewAI/AutoGen: coming soon)
     |
 [BlockClawToolkit]
 ```
@@ -233,7 +234,7 @@ policy = await toolkit.execute("blockclaw_x402_policy", action="view")
 
 ```python
 from blockclaw import BlockClawToolkit
-from blockclaw.x402 import X402Client, PaymentPolicy
+from blockclaw.x402 import X402Client, PaymentPolicy, StablecoinPriceFeed
 
 toolkit = BlockClawToolkit(chains=["ethereum", "base"])
 
@@ -241,6 +242,7 @@ client = X402Client(
     chain_registry=toolkit.chain_registry,
     wallet_manager=toolkit.wallet_manager,
     policy=PaymentPolicy(max_auto_amount_usd=1.0),
+    price_feed=StablecoinPriceFeed(),  # USDC/USDT = $1.00
 )
 
 # Automatically handles 402 → pay → retry
@@ -293,18 +295,18 @@ policy = PaymentPolicy(
 - **x402**: httpx (HTTP 402 protocol client)
 - **Hardware**: hidapi (Ledger)
 - **Core**: pydantic, pydantic-settings
-- **Testing**: pytest (363 tests), ruff
+- **Testing**: pytest (412 tests), ruff
 
 ## Development
 
 ```bash
 pip install -e ".[all,dev]"
-pytest tests/ -v             # 363 tests
+pytest tests/ -v             # 412 tests
 ruff check blockclaw/
 python scripts/test_devnet.py  # Solana Devnet integration test
 ```
 
 ---
 
-**Status**: 5-chain real RPC + Multi-LLM + x402 protocol integration complete  
-**Next**: Jupiter DEX swap (Solana), Uniswap (EVM), Ledger APDU commands, long-term memory
+**Status**: 5-chain real RPC (native balance + transfer + tx lookup) + Multi-LLM (5 providers) + x402 protocol (client + server on-chain verification + PriceFeed). Token swap/token balance queries are stubs  
+**Next**: Jupiter DEX swap (Solana), SPL/ERC-20 token balance, Ledger APDU commands

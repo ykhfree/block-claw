@@ -20,7 +20,7 @@ from blockclaw.chains.registry import ChainRegistry
 from blockclaw.errors import X402PaymentDeniedError, X402PaymentFailedError
 from blockclaw.rpc.manager import RPCManager
 from blockclaw.tools.executor import ToolExecutor
-from blockclaw.types import ChainId, Network, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, Network, TokenAmount, TransactionInfo, TransactionResult
 from blockclaw.wallet.base import BaseWallet
 from blockclaw.wallet.manager import WalletManager
 from blockclaw.x402.client import X402Client
@@ -71,6 +71,8 @@ class FakeChainClient:
         )
         # Track calls for assertions
         self.send_calls: list[tuple[Any, str, TokenAmount]] = []
+        # Configurable transaction store for targeted on-chain lookup
+        self._tx_store: dict[str, TransactionInfo] = {}
 
     @property
     def chain_id(self) -> ChainId:
@@ -93,6 +95,34 @@ class FakeChainClient:
     ) -> TransactionResult:
         return TransactionResult(
             success=False, tx_hash=None, chain=self._chain_id, error="stub"
+        )
+
+    async def get_transaction(self, tx_hash: str) -> TransactionInfo:
+        # Check configurable store first
+        if tx_hash in self._tx_store:
+            return self._tx_store[tx_hash]
+        # Return data consistent with the most recent send_transaction call if available
+        if self.send_calls:
+            _wallet, to, amount = self.send_calls[-1]
+            return TransactionInfo(
+                tx_hash=tx_hash,
+                chain=self._chain_id,
+                sender=_wallet.get_address() if hasattr(_wallet, "get_address") else "0xSender",
+                recipient=to,
+                amount=amount,
+                success=True,
+                confirmations=12,
+                finalized=True,
+            )
+        return TransactionInfo(
+            tx_hash=tx_hash,
+            chain=self._chain_id,
+            sender="0xSender",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=1_000_000, decimals=6, symbol="USDC"),
+            success=True,
+            confirmations=12,
+            finalized=True,
         )
 
 
@@ -715,16 +745,39 @@ class TestMultiChainScenario:
     @pytest.mark.asyncio
     async def test_multi_chain_server_verification(self):
         """Server can verify payments from different chains independently."""
+        usdc_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
         sol_client = FakeChainClient(chain_id=ChainId.SOLANA)
         eth_client = FakeChainClient(chain_id=ChainId.ETHEREUM)
+
+        # Pre-configure on-chain transaction data for each chain
+        eth_client._tx_store["EthTx_001"] = TransactionInfo(
+            tx_hash="EthTx_001",
+            chain=ChainId.ETHEREUM,
+            sender="0xEthPayer",
+            recipient="0xEthServer",
+            amount=usdc_amount,
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
+        sol_client._tx_store["SolTx_001"] = TransactionInfo(
+            tx_hash="SolTx_001",
+            chain=ChainId.SOLANA,
+            sender="SolPayer",
+            recipient="SolServer",
+            amount=usdc_amount,
+            success=True,
+            confirmations=32,
+            finalized=True,
+        )
+
         reg, wm, _ = _build_registry_and_wallets(
             (ChainId.SOLANA, "SolAddr", sol_client),
             (ChainId.ETHEREUM, "EthAddr", eth_client),
         )
         rpc = RPCManager(network=Network.MAINNET)
         verifier = X402Verifier(chain_registry=reg, rpc_manager=rpc)
-
-        usdc_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
 
         # Verify an Ethereum payment
         eth_result = await verifier.verify_payment(

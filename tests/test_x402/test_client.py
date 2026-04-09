@@ -10,7 +10,7 @@ import pytest
 from blockclaw.chains.base_client import ChainClient
 from blockclaw.chains.registry import ChainRegistry
 from blockclaw.errors import X402PaymentDeniedError, X402PaymentFailedError
-from blockclaw.types import ChainId, Network, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, Network, TokenAmount, TransactionInfo, TransactionResult
 from blockclaw.wallet.base import BaseWallet
 from blockclaw.wallet.manager import WalletManager
 from blockclaw.x402.client import X402Client
@@ -82,6 +82,18 @@ class FakeChainClient:
         self, wallet: BaseWallet, from_token: str, to_token: str, amount: TokenAmount
     ) -> TransactionResult:
         return TransactionResult(success=False, tx_hash=None, chain=self._chain_id, error="stub")
+
+    async def get_transaction(self, tx_hash: str) -> TransactionInfo:
+        return TransactionInfo(
+            tx_hash=tx_hash,
+            chain=self._chain_id,
+            sender="0xSender",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=0, decimals=18, symbol="ETH"),
+            success=True,
+            confirmations=0,
+            finalized=False,
+        )
 
 
 # Verify fakes satisfy protocols
@@ -858,6 +870,193 @@ class TestIntegration:
         assert resp.status_code == 200
         assert len(eth_client.send_calls) == 1
         assert eth_client.send_calls[0][0].get_address() == "0xEthWallet"
+
+
+class TestExpiredChallenge:
+    """402 with an expired expires_at → X402PaymentDeniedError before payment."""
+
+    @pytest.mark.asyncio
+    async def test_expired_challenge_raises_denied(self, chain_registry, wallet_manager):
+        """expires_at 5 minutes in the past → raise X402PaymentDeniedError with 'expired'."""
+        from datetime import timedelta
+
+        past = (
+            __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            - timedelta(minutes=5)
+        ).isoformat()
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(402, json=_make_402_body(expires_at=past))
+
+        policy = PaymentPolicy(max_auto_amount_usd=5.0)
+        client = X402Client(
+            chain_registry=chain_registry,
+            wallet_manager=wallet_manager,
+            policy=policy,
+            http_client=httpx.AsyncClient(transport=_mock_transport(handler)),
+        )
+        with pytest.raises(X402PaymentDeniedError, match="expired"):
+            await client.request("GET", "https://api.example.com/premium")
+
+    @pytest.mark.asyncio
+    async def test_no_expires_at_continues_normally(self, chain_registry, wallet_manager):
+        """No expires_at field → normal flow (no error raised from expiry check)."""
+        call_count = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                body = _make_402_body()
+                body.pop("expires_at", None)
+                return httpx.Response(402, json=body)
+            return httpx.Response(200, json={"ok": True})
+
+        policy = PaymentPolicy(max_auto_amount_usd=5.0)
+        client = X402Client(
+            chain_registry=chain_registry,
+            wallet_manager=wallet_manager,
+            policy=policy,
+            http_client=httpx.AsyncClient(transport=_mock_transport(handler)),
+        )
+        resp = await client.request("GET", "https://api.example.com/premium")
+        assert resp.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_future_expires_at_continues_normally(self, chain_registry, wallet_manager):
+        """expires_at 5 minutes in the future → normal flow (no error raised)."""
+        from datetime import timedelta
+
+        future = (
+            __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            + timedelta(minutes=5)
+        ).isoformat()
+
+        call_count = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                return httpx.Response(402, json=_make_402_body(expires_at=future))
+            return httpx.Response(200, json={"ok": True})
+
+        policy = PaymentPolicy(max_auto_amount_usd=5.0)
+        client = X402Client(
+            chain_registry=chain_registry,
+            wallet_manager=wallet_manager,
+            policy=policy,
+            http_client=httpx.AsyncClient(transport=_mock_transport(handler)),
+        )
+        resp = await client.request("GET", "https://api.example.com/premium")
+        assert resp.status_code == 200
+
+
+class TestClientPriceFeedIntegration:
+    """X402Client with a PriceFeed wired in for accurate USD evaluation."""
+
+    @pytest.mark.asyncio
+    async def test_stablecoin_uses_1_dollar_for_policy(self, chain_registry, wallet_manager):
+        """0.5 USDC with StablecoinPriceFeed → auto-pay under $1 limit.
+
+        The 402 body contains 0.5 USDC (human_readable=0.5).
+        StablecoinPriceFeed resolves USDC → 1.0 USD/unit.
+        effective USD = 0.5 * 1.0 = 0.5 < 1.0 limit → AUTO_PAY.
+        """
+        from blockclaw.x402.pricing import StablecoinPriceFeed
+
+        call_count = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                # 0.5 USDC = 500_000 raw (6 decimals)
+                return httpx.Response(
+                    402,
+                    json=_make_402_body(
+                        amount={"amount": 500_000, "decimals": 6, "symbol": "USDC"},
+                        token="USDC",
+                    ),
+                )
+            return httpx.Response(200, json={"ok": True})
+
+        policy = PaymentPolicy(
+            max_auto_amount_usd=1.0,
+            require_approval_above_usd=1.0,
+            max_total_amount_usd=100.0,
+        )
+        client = X402Client(
+            chain_registry=chain_registry,
+            wallet_manager=wallet_manager,
+            policy=policy,
+            price_feed=StablecoinPriceFeed(),
+            http_client=httpx.AsyncClient(transport=_mock_transport(handler)),
+        )
+        resp = await client.request("GET", "https://api.example.com/premium")
+        assert resp.status_code == 200
+        assert call_count["n"] == 2  # 402 + retry
+
+    @pytest.mark.asyncio
+    async def test_no_price_feed_falls_back_to_human_readable(
+        self, chain_registry, wallet_manager
+    ):
+        """Without a price_feed, human_readable is used directly (existing behavior)."""
+        call_count = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                return httpx.Response(402, json=_make_402_body())
+            return httpx.Response(200, json={"ok": True})
+
+        # 1.0 USDC (human_readable) fits within 5.0 limit → AUTO_PAY without feed
+        policy = PaymentPolicy(max_auto_amount_usd=5.0, require_approval_above_usd=5.0)
+        client = X402Client(
+            chain_registry=chain_registry,
+            wallet_manager=wallet_manager,
+            policy=policy,
+            price_feed=None,
+            http_client=httpx.AsyncClient(transport=_mock_transport(handler)),
+        )
+        resp = await client.request("GET", "https://api.example.com/premium")
+        assert resp.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_unknown_token_feed_returns_none_falls_back(
+        self, chain_registry, wallet_manager
+    ):
+        """If PriceFeed.get_usd_price returns None, fall back to human_readable."""
+        from blockclaw.x402.pricing import StablecoinPriceFeed
+
+        call_count = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                # ETH is not a stablecoin — feed returns None
+                return httpx.Response(
+                    402,
+                    json=_make_402_body(
+                        chain="ethereum",
+                        token="ETH",
+                        amount={"amount": 500_000_000_000_000_000, "decimals": 18, "symbol": "ETH"},
+                    ),
+                )
+            return httpx.Response(200, json={"ok": True})
+
+        # human_readable = 0.5 ETH → fits within 1.0 auto limit
+        policy = PaymentPolicy(
+            max_auto_amount_usd=1.0,
+            require_approval_above_usd=1.0,
+            max_total_amount_usd=100.0,
+        )
+        client = X402Client(
+            chain_registry=chain_registry,
+            wallet_manager=wallet_manager,
+            policy=policy,
+            price_feed=StablecoinPriceFeed(),
+            http_client=httpx.AsyncClient(transport=_mock_transport(handler)),
+        )
+        resp = await client.request("GET", "https://api.example.com/premium")
+        assert resp.status_code == 200
 
 
 class TestPackageExports:

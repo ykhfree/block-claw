@@ -394,6 +394,8 @@ class TestX402PackageExports:
             "PaymentDecision",
             "PaymentPolicy",
             "PolicyEvaluator",
+            "PriceFeed",
+            "StablecoinPriceFeed",
             "VerificationResult",
             "X402ChallengeResponse",
             "X402Client",

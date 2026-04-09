@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-BlockClaw is an AI Agent blockchain plugin. It provides blockchain tools (balance, send, swap, wallet) that can be used from any AI framework (LangChain, OpenAI, CrewAI, etc.) or as a standalone agent. Multi-chain: Solana, Ethereum, Base, Sui.
+BlockClaw is an AI Agent blockchain plugin. It provides blockchain tools (balance, send, swap, wallet) that can be used from any AI framework (LangChain, OpenAI, etc.) or as a standalone agent. Multi-chain: Solana, Ethereum, Base, Tron, Sui. Includes x402 protocol support for HTTP 402 micropayments.
 
 ## Commands
 
@@ -23,18 +23,19 @@ External AI Agent → [adapters/] → [BlockClawToolkit] → [ToolExecutor] → 
 ```
 
 ### Layer 1: Core (no framework dependencies)
-- `blockclaw/types.py` — `ChainId` enum, `TokenAmount`, `TransactionResult` (frozen dataclasses)
+- `blockclaw/types.py` — `ChainId` enum, `TokenAmount`, `TransactionResult`, `TransactionInfo` (frozen dataclasses)
 - `blockclaw/errors.py` — Exception hierarchy rooted at `BlockClawError`
 - `blockclaw/config.py` — `BlockClawConfig` via Pydantic Settings (loads `.env`, zero side effects)
 - `blockclaw/wallet/base.py` — `BaseWallet` Protocol (not ABC). Wallets sign, they don't query balances
 - `blockclaw/wallet/software.py` — `SoftwareWallet`: solders (Solana) / eth-account (EVM). Graceful fallback when optional deps missing
 - `blockclaw/wallet/ledger.py` — `LedgerWallet`: HID-based Ledger communication (APDU commands still mock)
 - `blockclaw/wallet/manager.py` — `WalletManager`: pure registry with DI. `add_wallet()` / `get_wallet()` / `set_active()`
-- `blockclaw/chains/base_client.py` — `ChainClient` Protocol: async `get_balance`, `send_transaction`, `swap`
+- `blockclaw/chains/base_client.py` — `ChainClient` Protocol: async `get_balance`, `send_transaction`, `swap`, `get_transaction`
 - `blockclaw/chains/registry.py` — `ChainRegistry`: lazy factory pattern. Chain deps imported only when used
-- `blockclaw/chains/solana/client.py` — `SolanaChainClient` (mock, real RPC TODO)
-- `blockclaw/chains/evm/client.py` — `EVMChainClient` (shared Ethereum + Base, mock)
-- `blockclaw/chains/sui/client.py` — `SuiChainClient` (mock)
+- `blockclaw/chains/solana/client.py` — `SolanaChainClient`: real JSON-RPC via `requests`. Balance, transfer, airdrop, get_transaction implemented. Token balance and swap are stubs
+- `blockclaw/chains/evm/client.py` — `EVMChainClient` (shared Ethereum + Base): real RPC via `web3.py`. Balance, transfer, get_transaction implemented. Token balance and swap are stubs
+- `blockclaw/chains/tron/client.py` — `TronChainClient`: real RPC via `tronpy`. Balance, transfer, get_transaction implemented. Token balance and swap are stubs
+- `blockclaw/chains/sui/client.py` — `SuiChainClient`: real JSON-RPC via `requests`. Balance and get_transaction implemented. Transfer and swap are stubs
 - `blockclaw/rpc/manager.py` — `RPCManager`: per-chain/network URL management + health check
 - `blockclaw/tools/definitions.py` — `ToolDefinition` / `ToolParameter` dataclasses. `ALL_TOOLS` list. Zero imports
 - `blockclaw/tools/executor.py` — `ToolExecutor`: routes tool name + args to chain clients. No framework deps
@@ -46,8 +47,19 @@ External AI Agent → [adapters/] → [BlockClawToolkit] → [ToolExecutor] → 
 - `blockclaw/adapters/crewai.py` — Stub
 - `blockclaw/adapters/autogen.py` — Delegates to OpenAI adapter
 
-### LLM Client
-- `blockclaw/llm/client.py` — `LLMClient`: OpenAI-compatible async client. Works with Grok (xAI), OpenAI, Groq. `Message`, `ToolCall`, `LLMResponse` dataclasses. Provider auto-detection via `config.get_llm_base_url()`
+### x402 Protocol (HTTP 402 Micropayments)
+- `blockclaw/x402/types.py` — `X402PaymentDetails`, `PaymentDecision`, `VerificationResult` dataclasses
+- `blockclaw/x402/policy.py` — `PaymentPolicy` config + `PolicyEvaluator` (auto-pay limits, domain whitelist/blacklist, cumulative spend caps, optional `amount_usd` override)
+- `blockclaw/x402/pricing.py` — `PriceFeed` Protocol + `StablecoinPriceFeed` (USDC/USDT/DAI = $1.00, unknown tokens = None)
+- `blockclaw/x402/client.py` — `X402Client`: HTTP 402 detection → expires_at validation → PriceFeed USD resolution → policy evaluation → on-chain payment → retry with proof
+- `blockclaw/x402/server.py` — `X402Verifier`: 402 challenge generation + double-spend prevention + real on-chain tx verification (recipient/amount/finality check via `ChainClient.get_transaction()`)
+
+### LLM Client (multi-provider)
+- `blockclaw/llm/base.py` — `LLMClient` Protocol, `Message`, `ToolCall`, `LLMResponse` dataclasses. `SYSTEM_PROMPT` constant
+- `blockclaw/llm/openai_client.py` — `OpenAIClient`: OpenAI-compatible async client. Works with Grok (xAI), OpenAI, Groq via configurable `base_url`
+- `blockclaw/llm/anthropic_client.py` — `AnthropicClient`: native Anthropic SDK. Translates between common message format and Anthropic's tool_use API
+- `blockclaw/llm/google_client.py` — `GoogleClient`: native Google GenAI SDK. Translates between common message format and Gemini's function_declarations API
+- `blockclaw/llm/client.py` — Backward-compatible re-exports from `base.py` and `openai_client.py`
 
 ### Layer 3: Agent (optional, requires openai SDK)
 - `blockclaw/agent/core.py` — `BlockClawAgent`: LLM function calling loop. Sends user message + tool schemas to LLM → executes tool calls → feeds results back → repeats until text response. No LangGraph dependency
@@ -62,11 +74,12 @@ External AI Agent → [adapters/] → [BlockClawToolkit] → [ToolExecutor] → 
 - **Tool definitions are pure data** — `definitions.py` has zero imports. Adapters wrap them for each framework
 - **Lazy chain imports** — `ChainRegistry` uses factories. Solana deps not imported if only using EVM
 - **No module-level side effects** — No `print()` on import. All logging via `logging.getLogger(__name__)`
-- **Optional dependencies** — `blockclaw[solana]`, `blockclaw[evm]`, `blockclaw[ledger]`, `blockclaw[langchain]`, `blockclaw[llm]`, `blockclaw[agent]`
-- **LLM provider agnostic** — OpenAI SDK with configurable `base_url`. Grok, OpenAI, Groq all work. API key resolved from `BLOCKCLAW_LLM_API_KEY` or provider-specific env var (e.g. `GROK_API_KEY`)
+- **Optional dependencies** — `blockclaw[solana]`, `blockclaw[evm]`, `blockclaw[tron]`, `blockclaw[sui]`, `blockclaw[ledger]`, `blockclaw[langchain]`, `blockclaw[llm-openai]`, `blockclaw[llm-anthropic]`, `blockclaw[llm-google]`, `blockclaw[llm]`, `blockclaw[agent]`, `blockclaw[x402]`
+- **LLM provider agnostic** — OpenAI-compatible SDK (Grok, OpenAI, Groq) + native Anthropic SDK (Claude) + native Google GenAI SDK (Gemini). API key resolved from `BLOCKCLAW_LLM_API_KEY` or provider-specific env var (e.g. `GROK_API_KEY`)
 
 ## Testing
 
-81 tests across 6 modules. All async tests use `pytest-asyncio` with `asyncio_mode = "auto"`.
+412 tests across 8 modules (test_adapters, test_agent, test_chains, test_llm, test_tools, test_wallet, test_x402, plus test_chains/test_tron). All async tests use `pytest-asyncio` with `asyncio_mode = "auto"`.
 Test fixtures use `FakeWallet` and `FakeChainClient` that satisfy Protocols without any blockchain deps.
 Agent tests use `unittest.mock.AsyncMock` to mock LLM responses, verifying the full function calling loop without real API calls.
+x402 tests include comprehensive e2e, client, server, policy, and tool integration tests.

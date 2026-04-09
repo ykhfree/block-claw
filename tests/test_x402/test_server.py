@@ -10,7 +10,7 @@ from blockclaw.chains.base_client import ChainClient
 from blockclaw.chains.registry import ChainRegistry
 from blockclaw.errors import X402VerificationError
 from blockclaw.rpc.manager import RPCManager
-from blockclaw.types import ChainId, Network, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, Network, TokenAmount, TransactionInfo, TransactionResult
 from blockclaw.wallet.base import BaseWallet
 from blockclaw.x402.server import X402Verifier
 from blockclaw.x402.types import VerificationResult, X402ChallengeResponse
@@ -47,6 +47,8 @@ class FakeChainClient:
 
     def __init__(self, chain_id: ChainId = ChainId.ETHEREUM) -> None:
         self._chain_id = chain_id
+        # Map of tx_hash -> TransactionInfo for configurable test scenarios
+        self._tx_store: dict[str, TransactionInfo] = {}
 
     @property
     def chain_id(self) -> ChainId:
@@ -67,6 +69,21 @@ class FakeChainClient:
         self, wallet: BaseWallet, from_token: str, to_token: str, amount: TokenAmount
     ) -> TransactionResult:
         return TransactionResult(success=False, tx_hash=None, chain=self._chain_id, error="stub")
+
+    async def get_transaction(self, tx_hash: str) -> TransactionInfo:
+        # Return configured transaction if present, otherwise return default
+        if tx_hash in self._tx_store:
+            return self._tx_store[tx_hash]
+        return TransactionInfo(
+            tx_hash=tx_hash,
+            chain=self._chain_id,
+            sender="0xPayer",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=1_000_000, decimals=6, symbol="USDC"),
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
 
 
 # Verify fakes satisfy protocols
@@ -467,18 +484,18 @@ class TestVerifyPaymentValidFlow:
         assert receipt.timestamp.tzinfo is not None
 
     @pytest.mark.asyncio
-    async def test_receipt_payer_is_placeholder(
+    async def test_receipt_payer_from_chain(
         self, verifier: X402Verifier, sample_amount: TokenAmount
     ):
-        """Skeleton implementation returns 'unknown' as payer."""
+        """Payer is extracted from on-chain sender data, not a placeholder."""
         result = await verifier.verify_payment(
             payment_token="0xValidTxHash",
             expected_recipient="0xRecipient",
             expected_chain=ChainId.ETHEREUM,
             min_amount=sample_amount,
         )
-        # Skeleton payer — will be real address once on-chain lookup is implemented
-        assert result.receipt.payer == "unknown"
+        # Real payer address comes from on-chain sender field
+        assert result.receipt.payer == "0xPayer"
 
     @pytest.mark.asyncio
     async def test_payment_token_is_stripped(
@@ -495,11 +512,27 @@ class TestVerifyPaymentValidFlow:
         assert result.receipt.tx_hash == "0xTxHash"
 
     @pytest.mark.asyncio
-    async def test_solana_chain_verification(
-        self, verifier: X402Verifier, sample_amount: TokenAmount
-    ):
+    async def test_solana_chain_verification(self, sample_amount: TokenAmount):
         """Verification works for different registered chains."""
-        result = await verifier.verify_payment(
+        # Build a FakeChainClient that returns a matching on-chain tx for this recipient
+        sol_client = FakeChainClient(ChainId.SOLANA)
+        sol_client._tx_store["SolanaTxSig123"] = TransactionInfo(
+            tx_hash="SolanaTxSig123",
+            chain=ChainId.SOLANA,
+            sender="SolPayer",
+            recipient="SolRecipient",
+            amount=sample_amount,
+            success=True,
+            confirmations=32,
+            finalized=True,
+        )
+        reg = ChainRegistry()
+        reg.register(ChainId.SOLANA, lambda: sol_client)
+        reg.get(ChainId.SOLANA)
+        rpc = RPCManager(network=Network.MAINNET)
+        local_verifier = X402Verifier(chain_registry=reg, rpc_manager=rpc)
+
+        result = await local_verifier.verify_payment(
             payment_token="SolanaTxSig123",
             expected_recipient="SolRecipient",
             expected_chain=ChainId.SOLANA,
@@ -549,14 +582,26 @@ class TestIntegration:
     @pytest.mark.asyncio
     async def test_generate_then_verify_lifecycle(self):
         """Full cycle: generate 402 challenge, then verify a payment token."""
+        amount = TokenAmount(amount=500_000, decimals=6, symbol="USDC")
+
+        # Build a FakeChainClient with a pre-configured transaction matching the challenge
+        eth_client = FakeChainClient(ChainId.ETHEREUM)
+        eth_client._tx_store["0xClientPaymentTx"] = TransactionInfo(
+            tx_hash="0xClientPaymentTx",
+            chain=ChainId.ETHEREUM,
+            sender="0xClient",
+            recipient="0xServer",
+            amount=amount,
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
         reg = ChainRegistry()
-        reg.register(ChainId.ETHEREUM, lambda: FakeChainClient(ChainId.ETHEREUM))
+        reg.register(ChainId.ETHEREUM, lambda: eth_client)
         reg.get(ChainId.ETHEREUM)
 
         rpc = RPCManager(network=Network.MAINNET)
         verifier = X402Verifier(chain_registry=reg, rpc_manager=rpc)
-
-        amount = TokenAmount(amount=500_000, decimals=6, symbol="USDC")
 
         # Server generates a 402 challenge
         challenge = verifier.generate_402_response(
@@ -591,13 +636,27 @@ class TestIntegration:
     @pytest.mark.asyncio
     async def test_multiple_verifications_with_dedup(self):
         """Multiple distinct payments succeed; replay is rejected."""
+        amount = TokenAmount(amount=100_000, decimals=6, symbol="USDC")
+
+        # Build a FakeChainClient with pre-configured transactions for each payment
+        eth_client = FakeChainClient(ChainId.ETHEREUM)
+        for i in range(3):
+            eth_client._tx_store[f"0xTx{i}"] = TransactionInfo(
+                tx_hash=f"0xTx{i}",
+                chain=ChainId.ETHEREUM,
+                sender="0xClient",
+                recipient="0xServer",
+                amount=amount,
+                success=True,
+                confirmations=12,
+                finalized=True,
+            )
         reg = ChainRegistry()
-        reg.register(ChainId.ETHEREUM, lambda: FakeChainClient(ChainId.ETHEREUM))
+        reg.register(ChainId.ETHEREUM, lambda: eth_client)
         reg.get(ChainId.ETHEREUM)
 
         rpc = RPCManager(network=Network.MAINNET)
         verifier = X402Verifier(chain_registry=reg, rpc_manager=rpc)
-        amount = TokenAmount(amount=100_000, decimals=6, symbol="USDC")
 
         # Three different payments
         for i in range(3):
@@ -647,6 +706,152 @@ class TestIntegration:
         assert Network(body["network"]) == Network.DEVNET
         assert body["expires_at"] is not None
         datetime.fromisoformat(body["expires_at"])  # Should not raise
+
+
+class TestVerifyPaymentOnChain:
+    """Tests for real on-chain verification logic in _lookup_transaction."""
+
+    def _make_verifier(self, client: FakeChainClient) -> X402Verifier:
+        """Helper to build an X402Verifier backed by a single FakeChainClient."""
+        reg = ChainRegistry()
+        reg.register(client.chain_id, lambda: client)
+        reg.get(client.chain_id)
+        rpc = RPCManager(network=Network.MAINNET)
+        return X402Verifier(chain_registry=reg, rpc_manager=rpc)
+
+    def _store_tx(
+        self,
+        client: FakeChainClient,
+        *,
+        tx_hash: str = "0xTx",
+        sender: str = "0xPayer",
+        recipient: str = "0xRecipient",
+        amount: TokenAmount | None = None,
+        success: bool = True,
+        finalized: bool = True,
+        confirmations: int = 12,
+    ) -> None:
+        """Convenience method to insert a TransactionInfo into the client store."""
+        if amount is None:
+            amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+        client._tx_store[tx_hash] = TransactionInfo(
+            tx_hash=tx_hash,
+            chain=client.chain_id,
+            sender=sender,
+            recipient=recipient,
+            amount=amount,
+            success=success,
+            confirmations=confirmations,
+            finalized=finalized,
+        )
+
+    @pytest.mark.asyncio
+    async def test_receipt_payer_from_chain(self):
+        """Payer in receipt comes from on-chain sender, not a placeholder."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        self._store_tx(client, tx_hash="0xTx", sender="0xRealPayer", recipient="0xRecipient")
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is True
+        assert result.receipt.payer == "0xRealPayer"
+
+    @pytest.mark.asyncio
+    async def test_recipient_mismatch_rejected(self):
+        """Transaction sent to wrong recipient is rejected."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        self._store_tx(
+            client,
+            tx_hash="0xTx",
+            recipient="0xWrongRecipient",
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xExpectedRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is False
+        assert result.receipt is None
+        assert "recipient" in result.error.lower()
+
+    @pytest.mark.asyncio
+    async def test_insufficient_amount_rejected(self):
+        """Transaction with amount below minimum is rejected."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        self._store_tx(
+            client,
+            tx_hash="0xTx",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=500_000, decimals=6, symbol="USDC"),  # Below minimum
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is False
+        assert result.receipt is None
+        assert "amount" in result.error.lower()
+
+    @pytest.mark.asyncio
+    async def test_failed_tx_rejected(self):
+        """Transaction that failed on-chain is rejected."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        self._store_tx(
+            client,
+            tx_hash="0xTx",
+            recipient="0xRecipient",
+            success=False,
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is False
+        assert result.receipt is None
+        assert "success" in result.error.lower() or "failed" in result.error.lower()
+
+    @pytest.mark.asyncio
+    async def test_not_finalized_rejected(self):
+        """Transaction that is not yet finalized is rejected."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        self._store_tx(
+            client,
+            tx_hash="0xTx",
+            recipient="0xRecipient",
+            finalized=False,
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is False
+        assert result.receipt is None
+        assert "finalized" in result.error.lower()
 
 
 class TestPackageExports:

@@ -8,7 +8,7 @@ import logging
 
 from blockclaw.errors import RPCError
 from blockclaw.rpc.manager import RPCManager
-from blockclaw.types import ChainId, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, TokenAmount, TransactionInfo, TransactionResult
 from blockclaw.wallet.base import BaseWallet
 
 logger = logging.getLogger(__name__)
@@ -117,6 +117,42 @@ class EVMChainClient:
                 chain=self._chain_id,
                 error=str(e),
             )
+
+    async def get_transaction(self, tx_hash: str) -> TransactionInfo:
+        """Look up an on-chain transaction by its hash via web3.py."""
+        try:
+            tx = self._w3.eth.get_transaction(tx_hash)
+            if tx is None:
+                raise RPCError(f"Transaction not found: {tx_hash}")
+
+            receipt = self._w3.eth.get_transaction_receipt(tx_hash)
+            current_block = self._w3.eth.block_number
+            tx_block = receipt["blockNumber"]
+            confirmations = current_block - tx_block
+
+            # EVM standard: >= 12 confirmations = finalized
+            finalized = confirmations >= 12
+            success = receipt["status"] == 1
+
+            return TransactionInfo(
+                tx_hash=tx_hash,
+                chain=self._chain_id,
+                sender=tx["from"],
+                recipient=tx["to"] or "",
+                amount=TokenAmount(
+                    amount=tx["value"], decimals=self._decimals, symbol=self._symbol
+                ),
+                success=success,
+                confirmations=confirmations,
+                finalized=finalized,
+                raw_data={"tx": dict(tx), "receipt": dict(receipt)},
+            )
+        except RPCError:
+            raise
+        except Exception as e:
+            raise RPCError(
+                f"Failed to get transaction {tx_hash} on {self._chain_id.value}: {e}"
+            ) from e
 
     async def swap(
         self, wallet: BaseWallet, from_token: str, to_token: str, amount: TokenAmount

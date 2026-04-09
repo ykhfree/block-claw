@@ -10,7 +10,7 @@ import requests
 
 from blockclaw.errors import RPCError
 from blockclaw.rpc.manager import RPCManager
-from blockclaw.types import ChainId, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, TokenAmount, TransactionInfo, TransactionResult
 from blockclaw.wallet.base import BaseWallet
 
 logger = logging.getLogger(__name__)
@@ -78,6 +78,51 @@ class SuiChainClient:
             )
         except Exception:
             return TokenAmount(amount=0, decimals=SUI_DECIMALS, symbol="UNKNOWN")
+
+    async def get_transaction(self, tx_hash: str) -> TransactionInfo:
+        """Look up an on-chain Sui transaction block via sui_getTransactionBlock RPC."""
+        data = self._rpc_request(
+            "sui_getTransactionBlock",
+            [tx_hash, {"showInput": True, "showEffects": True, "showBalanceChanges": True}],
+        )
+
+        result = data.get("result")
+        if result is None:
+            raise RPCError(f"Transaction not found: {tx_hash}")
+
+        # Sender
+        sender = result.get("transaction", {}).get("data", {}).get("sender", "")
+
+        # Success status
+        effects = result.get("effects", {})
+        status = effects.get("status", {}).get("status", "")
+        success = status == "success"
+
+        # Recipient and amount: find positive balance change entry where address != sender
+        balance_changes = result.get("balanceChanges", [])
+        recipient = ""
+        mist_amount = 0
+
+        for change in balance_changes:
+            owner_info = change.get("owner", {})
+            address = owner_info.get("AddressOwner", "")
+            raw_amount = int(change.get("amount", "0"))
+            if address != sender and raw_amount > 0:
+                recipient = address
+                mist_amount = raw_amount
+                break
+
+        return TransactionInfo(
+            tx_hash=tx_hash,
+            chain=ChainId.SUI,
+            sender=sender,
+            recipient=recipient,
+            amount=TokenAmount(amount=mist_amount, decimals=SUI_DECIMALS, symbol=SUI_SYMBOL),
+            success=success,
+            confirmations=0,  # Sui uses epochs/checkpoints, not confirmation counts
+            finalized=False,
+            raw_data=result,
+        )
 
     async def send_transaction(
         self, wallet: BaseWallet, to: str, amount: TokenAmount

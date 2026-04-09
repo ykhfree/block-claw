@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from blockclaw.types import ChainId, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, TokenAmount, TransactionInfo, TransactionResult
 from blockclaw.wallet.base import BaseWallet
 
 
@@ -37,4 +37,8 @@ class ChainClient(Protocol):
         self, wallet: BaseWallet, from_token: str, to_token: str, amount: TokenAmount
     ) -> TransactionResult:
         """Swap tokens via a DEX aggregator (Jupiter, Uniswap, etc.)."""
+        ...
+
+    async def get_transaction(self, tx_hash: str) -> TransactionInfo:
+        """Look up an on-chain transaction by its hash/signature."""
         ...

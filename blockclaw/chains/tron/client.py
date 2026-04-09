@@ -8,7 +8,7 @@ import logging
 
 from blockclaw.errors import RPCError
 from blockclaw.rpc.manager import RPCManager
-from blockclaw.types import ChainId, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, TokenAmount, TransactionInfo, TransactionResult
 from blockclaw.wallet.base import BaseWallet
 
 logger = logging.getLogger(__name__)
@@ -114,6 +114,36 @@ class TronChainClient:
                 chain=ChainId.TRON,
                 error=str(e),
             )
+
+    async def get_transaction(self, tx_hash: str) -> TransactionInfo:
+        """Look up an on-chain Tron transaction by its ID via tronpy."""
+        try:
+            tx = self._client.get_transaction(tx_hash)
+        except Exception as e:
+            raise RPCError(f"Failed to get Tron transaction {tx_hash}: {e}") from e
+
+        # Extract contract call result status
+        ret = tx.get("ret", [{}])
+        success = ret[0].get("contractRet") == "SUCCESS" if ret else False
+
+        # Extract transfer info from raw_data contract params
+        contract = tx.get("raw_data", {}).get("contract", [{}])
+        value = contract[0].get("parameter", {}).get("value", {}) if contract else {}
+        sender = value.get("owner_address", "")
+        recipient = value.get("to_address", "")
+        amount_sun = value.get("amount", 0)
+
+        return TransactionInfo(
+            tx_hash=tx_hash,
+            chain=ChainId.TRON,
+            sender=sender,
+            recipient=recipient,
+            amount=TokenAmount(amount=amount_sun, decimals=TRX_DECIMALS, symbol=TRX_SYMBOL),
+            success=success,
+            confirmations=0,  # Tron uses DPOS; confirmation count not directly in tx data
+            finalized=False,
+            raw_data=tx,
+        )
 
     async def swap(
         self, wallet: BaseWallet, from_token: str, to_token: str, amount: TokenAmount

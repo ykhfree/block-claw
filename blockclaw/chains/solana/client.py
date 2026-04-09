@@ -10,7 +10,7 @@ import requests
 
 from blockclaw.errors import RPCError
 from blockclaw.rpc.manager import RPCManager
-from blockclaw.types import ChainId, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, TokenAmount, TransactionInfo, TransactionResult
 from blockclaw.wallet.base import BaseWallet
 
 logger = logging.getLogger(__name__)
@@ -165,6 +165,56 @@ class SolanaChainClient:
             tx_hash=None,
             chain=ChainId.SOLANA,
             error="Swap not yet implemented. Jupiter API integration pending.",
+        )
+
+    async def get_transaction(self, tx_hash: str) -> TransactionInfo:
+        """Look up an on-chain transaction by its signature using getTransaction RPC."""
+        data = self._rpc_request(
+            "getTransaction",
+            [tx_hash, {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0}],
+        )
+
+        result = data.get("result")
+        if result is None:
+            raise RPCError(f"Transaction not found: {tx_hash}")
+
+        meta = result.get("meta", {})
+        message = result.get("transaction", {}).get("message", {})
+        account_keys = message.get("accountKeys", [])
+        instructions = message.get("instructions", [])
+
+        # Determine success: err is None means success
+        success = meta.get("err") is None
+
+        # Extract sender and recipient from parsed transfer instruction
+        sender = ""
+        recipient = ""
+        lamports = 0
+
+        for ix in instructions:
+            parsed = ix.get("parsed", {})
+            if isinstance(parsed, dict) and parsed.get("type") == "transfer":
+                info = parsed.get("info", {})
+                sender = info.get("source", "")
+                recipient = info.get("destination", "")
+                lamports = info.get("lamports", 0)
+                break
+
+        # Fallback sender: first signer in accountKeys
+        if not sender and account_keys:
+            first = account_keys[0]
+            sender = first.get("pubkey", "") if isinstance(first, dict) else str(first)
+
+        return TransactionInfo(
+            tx_hash=tx_hash,
+            chain=ChainId.SOLANA,
+            sender=sender,
+            recipient=recipient,
+            amount=TokenAmount(amount=lamports, decimals=SOL_DECIMALS, symbol=SOL_SYMBOL),
+            success=success,
+            confirmations=0,  # Solana uses slots/commitment, not confirmation counts
+            finalized=False,
+            raw_data=result,
         )
 
     # ------------------------------------------------------------------

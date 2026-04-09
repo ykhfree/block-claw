@@ -47,3 +47,18 @@ class TransactionResult:
     chain: ChainId
     error: str | None = None
     raw_data: dict | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class TransactionInfo:
+    """On-chain transaction details retrieved from RPC lookup."""
+
+    tx_hash: str
+    chain: ChainId
+    sender: str
+    recipient: str
+    amount: TokenAmount
+    success: bool
+    confirmations: int
+    finalized: bool
+    raw_data: dict | None = field(default=None, repr=False)

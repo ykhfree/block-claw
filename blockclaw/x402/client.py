@@ -17,6 +17,7 @@ from blockclaw.errors import X402PaymentDeniedError, X402PaymentFailedError
 from blockclaw.types import ChainId, Network, TokenAmount
 from blockclaw.wallet.manager import WalletManager
 from blockclaw.x402.policy import PaymentPolicy, PolicyEvaluator
+from blockclaw.x402.pricing import PriceFeed
 from blockclaw.x402.types import PaymentDecision, X402PaymentDetails, X402PaymentReceipt
 
 logger = logging.getLogger(__name__)
@@ -39,12 +40,14 @@ class X402Client:
         policy: PaymentPolicy | None = None,
         approval_callback: Callable[[X402PaymentDetails], Awaitable[bool]] | None = None,
         *,
+        price_feed: PriceFeed | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self._chains = chain_registry
         self._wallets = wallet_manager
         self._evaluator = PolicyEvaluator(policy or PaymentPolicy())
         self._approval_callback = approval_callback
+        self._price_feed = price_feed
         self._http_client = http_client
 
     # -- public API ----------------------------------------------------------
@@ -70,8 +73,18 @@ class X402Client:
         """Parse 402 challenge, evaluate policy, pay if allowed, retry."""
         details = self._parse_payment_details(response, url)
 
-        # TODO: check details.expires_at and reject expired challenges
-        decision = self._evaluator.evaluate(details)
+        # Reject expired challenges before any payment is attempted.
+        if details.expires_at is not None and datetime.now(timezone.utc) > details.expires_at:
+            raise X402PaymentDeniedError(url, reason="challenge expired")
+
+        # Resolve the USD value via price feed when available.
+        amount_usd: float | None = None
+        if self._price_feed is not None:
+            usd_price = await self._price_feed.get_usd_price(details.token, details.chain)
+            if usd_price is not None:
+                amount_usd = details.amount.human_readable * usd_price
+
+        decision = self._evaluator.evaluate(details, amount_usd=amount_usd)
         logger.info("Policy decision for %s: %s", url, decision.value)
 
         if decision is PaymentDecision.DENY:
@@ -91,9 +104,10 @@ class X402Client:
         logger.info("Payment complete: tx_hash=%s", receipt.tx_hash)
 
         # Record spending for cumulative policy tracking.
-        # TODO: human_readable is a token-quantity proxy, not a real USD amount.
-        # Accurate pricing requires an oracle or price feed (out of scope).
-        self._evaluator.record_payment(details.amount.human_readable)
+        # Use the resolved USD amount when a price feed was available;
+        # otherwise fall back to human_readable as a token-quantity proxy.
+        spent_usd = amount_usd if amount_usd is not None else details.amount.human_readable
+        self._evaluator.record_payment(spent_usd)
 
         # Retry the original request with the payment proof header
         headers = dict(kwargs.pop("headers", None) or {})

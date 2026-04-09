@@ -126,7 +126,7 @@ class X402Verifier:
                 error=f"chain not supported: {expected_chain.value}",
             )
 
-        # Step 4: On-chain transaction lookup (skeleton implementation)
+        # Step 4: On-chain transaction lookup
         try:
             receipt = await self._lookup_transaction(
                 tx_hash=tx_hash,
@@ -134,6 +134,10 @@ class X402Verifier:
                 expected_chain=expected_chain,
                 min_amount=min_amount,
             )
+        except X402VerificationError as exc:
+            self._used_tx_hashes.discard(tx_hash)  # Rollback reservation
+            logger.warning("Verification failed for %s: %s", tx_hash, exc.reason)
+            return VerificationResult(valid=False, error=exc.reason)
         except Exception as exc:
             self._used_tx_hashes.discard(tx_hash)  # Rollback reservation
             raise X402VerificationError(
@@ -154,31 +158,67 @@ class X402Verifier:
         expected_chain: ChainId,
         min_amount: TokenAmount,
     ) -> X402PaymentReceipt:
-        """Look up a transaction on-chain and return its receipt.
+        """Look up a transaction on-chain and verify payment conditions.
 
-        .. note::
-            This is a **skeleton implementation** that returns a mock receipt.
-            A production implementation would query the chain client / RPC
-            node, verify the recipient address, confirm the amount meets
-            ``min_amount``, and check transaction finality.
+        Queries the chain client for the transaction, then verifies:
+        - The transaction succeeded on-chain.
+        - The transaction is finalized.
+        - The recipient matches ``expected_recipient`` (case-insensitive).
+        - The transferred amount is at least ``min_amount``.
+
+        Raises:
+            X402VerificationError: If any verification condition is not met.
         """
+        chain_client = self._chains.get(expected_chain)
+
         logger.debug(
-            "Skeleton on-chain lookup: tx_hash=%s chain=%s (returning mock receipt)",
+            "On-chain lookup: tx_hash=%s chain=%s",
             tx_hash,
             expected_chain.value,
         )
 
-        # TODO: Replace with real on-chain verification:
-        #   1. Query chain client for transaction details
-        #   2. Verify tx.recipient == expected_recipient
-        #   3. Verify tx.amount >= min_amount
-        #   4. Verify transaction finality / confirmation count
+        info = await chain_client.get_transaction(tx_hash)
+
+        # Verify the transaction succeeded on-chain
+        if not info.success:
+            raise X402VerificationError(
+                tx_hash=tx_hash,
+                reason=f"transaction failed on-chain: {tx_hash}",
+            )
+
+        # Verify the transaction is finalized
+        if not info.finalized:
+            raise X402VerificationError(
+                tx_hash=tx_hash,
+                reason=f"transaction not yet finalized: {tx_hash}",
+            )
+
+        # Verify the recipient address matches (case-insensitive)
+        if info.recipient.lower() != expected_recipient.lower():
+            raise X402VerificationError(
+                tx_hash=tx_hash,
+                reason=(
+                    f"recipient mismatch: expected {expected_recipient!r},"
+                    f" got {info.recipient!r}"
+                ),
+            )
+
+        # Verify the transferred amount meets the minimum
+        if info.amount.amount < min_amount.amount:
+            raise X402VerificationError(
+                tx_hash=tx_hash,
+                reason=(
+                    f"insufficient amount: expected >= {min_amount.amount},"
+                    f" got {info.amount.amount}"
+                ),
+            )
+
         return X402PaymentReceipt(
             tx_hash=tx_hash,
             chain=expected_chain,
-            payer="unknown",  # Would be extracted from on-chain data
-            recipient=expected_recipient,
-            amount=min_amount,
+            payer=info.sender,
+            recipient=info.recipient,
+            amount=info.amount,
             timestamp=datetime.now(timezone.utc),
-            raw_data=None,
+            raw_data=info.raw_data,
         )

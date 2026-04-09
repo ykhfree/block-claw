@@ -47,10 +47,23 @@ class PolicyEvaluator:
 
     # -- public API ----------------------------------------------------------
 
-    def evaluate(self, details: X402PaymentDetails) -> PaymentDecision:
-        """Return a :class:`PaymentDecision` for the given payment request."""
+    def evaluate(
+        self, details: X402PaymentDetails, amount_usd: float | None = None
+    ) -> PaymentDecision:
+        """Return a :class:`PaymentDecision` for the given payment request.
+
+        Args:
+            details: Parsed 402 payment challenge.
+            amount_usd: Optional USD value override. When provided, this is used
+                instead of ``details.amount.human_readable`` for all USD-based
+                comparisons (auto-pay threshold, cumulative limit). Pass None to
+                fall back to the token quantity as a USD proxy.
+        """
         domain = self._extract_domain(details.resource_url)
-        amount_usd = details.amount.human_readable
+        if amount_usd is not None:
+            amount_usd_resolved = amount_usd
+        else:
+            amount_usd_resolved = details.amount.human_readable
 
         # 1. Blocked domain
         if self._policy.blocked_domains is not None and domain in self._policy.blocked_domains:
@@ -70,11 +83,11 @@ class PolicyEvaluator:
             return PaymentDecision.DENY
 
         # 4. Cumulative limit exceeded
-        if self._total_spent_usd + amount_usd > self._policy.max_total_amount_usd:
+        if self._total_spent_usd + amount_usd_resolved > self._policy.max_total_amount_usd:
             logger.info(
                 "DENY: cumulative %.2f + %.2f exceeds limit %.2f",
                 self._total_spent_usd,
-                amount_usd,
+                amount_usd_resolved,
                 self._policy.max_total_amount_usd,
             )
             return PaymentDecision.DENY
@@ -88,7 +101,7 @@ class PolicyEvaluator:
             self._policy.max_auto_amount_usd,
             self._policy.require_approval_above_usd,
         )
-        if amount_usd <= auto_ceiling and domain_ok:
+        if amount_usd_resolved <= auto_ceiling and domain_ok:
             return PaymentDecision.AUTO_PAY
 
         # 6. Fallback

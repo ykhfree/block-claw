@@ -525,6 +525,65 @@ class TestIntegrationWorkflow:
 # ---------------------------------------------------------------------------
 
 
+class TestPolicyEvaluatorWithUsdOverride:
+    """Tests for evaluate() with amount_usd override parameter."""
+
+    def test_amount_usd_override_used_for_auto_pay(self):
+        """100 SOL (human_readable=100) but amount_usd=2.0 → AUTO_PAY when limit is 5.0."""
+        policy = PaymentPolicy(
+            max_auto_amount_usd=5.0,
+            require_approval_above_usd=5.0,
+            max_total_amount_usd=1000.0,
+        )
+        evaluator = PolicyEvaluator(policy)
+        # 100 SOL — raw quantity is way above any USD limit if taken literally
+        details = _make_details(
+            amount_raw=100_000_000_000,  # 100 SOL (9 decimals)
+            decimals=9,
+            symbol="SOL",
+            token="SOL",
+        )
+        # Override with the actual USD value: 2.0 USD → below 5.0 ceiling → AUTO_PAY
+        decision = evaluator.evaluate(details, amount_usd=2.0)
+        assert decision is PaymentDecision.AUTO_PAY
+
+    def test_amount_usd_override_used_for_cumulative_limit(self):
+        """Already spent $12, new payment $5 USD → DENY when max_total=15."""
+        policy = PaymentPolicy(
+            max_auto_amount_usd=10.0,
+            max_total_amount_usd=15.0,
+        )
+        evaluator = PolicyEvaluator(policy)
+        evaluator.record_payment(12.0)
+        # 1 ETH (human_readable=1) but actual USD value is 5.0
+        details = _make_details(
+            amount_raw=1_000_000_000_000_000_000,  # 1 ETH (18 decimals)
+            decimals=18,
+            symbol="ETH",
+            token="ETH",
+        )
+        decision = evaluator.evaluate(details, amount_usd=5.0)
+        # 12.0 + 5.0 = 17.0 > 15.0 → DENY
+        assert decision is PaymentDecision.DENY
+
+    def test_none_override_falls_back_to_human_readable(self):
+        """amount_usd=None → uses details.amount.human_readable (default behaviour)."""
+        policy = PaymentPolicy(max_auto_amount_usd=2.0, max_total_amount_usd=100.0)
+        evaluator = PolicyEvaluator(policy)
+        details = _make_details(amount_raw=1_000_000, decimals=6)  # 1.0 USDC
+        # No override — falls back to human_readable=1.0
+        decision = evaluator.evaluate(details, amount_usd=None)
+        assert decision is PaymentDecision.AUTO_PAY
+
+    def test_override_zero_always_auto_pays(self):
+        """amount_usd=0.0 → always below every positive threshold."""
+        policy = PaymentPolicy(max_auto_amount_usd=0.001, max_total_amount_usd=100.0)
+        evaluator = PolicyEvaluator(policy)
+        details = _make_details(amount_raw=999_999_999, decimals=6)  # large raw qty
+        decision = evaluator.evaluate(details, amount_usd=0.0)
+        assert decision is PaymentDecision.AUTO_PAY
+
+
 class TestPolicyExports:
     """Verify that policy classes are exported from the x402 package."""
 
