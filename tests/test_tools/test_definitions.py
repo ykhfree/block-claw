@@ -15,7 +15,7 @@ from blockclaw.tools.definitions import (
 
 class TestToolDefinitions:
     def test_all_tools_list_not_empty(self):
-        assert len(ALL_TOOLS) == 6
+        assert len(ALL_TOOLS) == 9
 
     def test_all_tools_are_tool_definitions(self):
         for tool in ALL_TOOLS:
@@ -25,11 +25,14 @@ class TestToolDefinitions:
         names = [t.name for t in ALL_TOOLS]
         assert len(names) == len(set(names))
 
-    def test_all_tools_have_chain_param(self):
-        for tool in ALL_TOOLS:
+    def test_blockchain_tools_have_chain_param(self):
+        """All blockchain-category tools must have a chain parameter with enum."""
+        blockchain_tools = [t for t in ALL_TOOLS if t.category == "blockchain"]
+        assert len(blockchain_tools) > 0
+        for tool in blockchain_tools:
             chain_params = [p for p in tool.parameters if p.name == "chain"]
-            assert len(chain_params) == 1
-            assert chain_params[0].enum is not None
+            assert len(chain_params) == 1, f"{tool.name} missing chain param"
+            assert chain_params[0].enum is not None, f"{tool.name} chain param missing enum"
 
     def test_get_balance_has_optional_address(self):
         addr = [p for p in GET_BALANCE.parameters if p.name == "address"][0]

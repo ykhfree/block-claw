@@ -49,7 +49,9 @@ class BlockClawToolkit:
             network=self._config.network,
         )
         self._chain_registry = self._build_chain_registry(chains)
-        self._executor = ToolExecutor(self._chain_registry, self._wallet_manager)
+        self._executor = ToolExecutor(
+            self._chain_registry, self._wallet_manager, rpc_manager=self._rpc_manager,
+        )
 
         if auto_create_wallets and not self._wallet_manager.list_wallets():
             self._auto_create_wallets(chains)

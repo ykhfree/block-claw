@@ -44,3 +44,42 @@ class SigningError(BlockClawError):
 
 class LedgerConnectionError(BlockClawError):
     """Raised when Ledger device communication fails."""
+
+
+# --- x402 errors ---
+
+
+class X402PaymentDeniedError(BlockClawError):
+    """Raised when the payment policy denies an x402 payment."""
+
+    def __init__(self, url: str, reason: str = ""):
+        msg = f"Payment denied for {url}"
+        if reason:
+            msg += f": {reason}"
+        super().__init__(msg)
+        self.url = url
+        self.reason = reason
+
+
+class X402PaymentFailedError(BlockClawError):
+    """Raised when an on-chain payment for an x402 request fails."""
+
+    def __init__(self, url: str, reason: str = ""):
+        msg = f"Payment failed for {url}"
+        if reason:
+            msg += f": {reason}"
+        super().__init__(msg)
+        self.url = url
+        self.reason = reason
+
+
+class X402VerificationError(BlockClawError):
+    """Raised when payment verification fails after an x402 transaction."""
+
+    def __init__(self, tx_hash: str, reason: str = ""):
+        msg = f"Payment verification failed for tx {tx_hash}"
+        if reason:
+            msg += f": {reason}"
+        super().__init__(msg)
+        self.tx_hash = tx_hash
+        self.reason = reason

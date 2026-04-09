@@ -10,12 +10,14 @@ Use it as a **plugin** for your existing AI agent, or run the **built-in agent**
 - **Framework-agnostic**: LangChain, OpenAI function calling, CrewAI, AutoGen, or direct SDK
 - **Multi-chain**: Solana, Ethereum, Base, Tron, Sui — real RPC on all chains
 - **Wallet abstraction**: Software Wallet + Ledger Hardware Wallet
+- **x402 Protocol**: HTTP 402 Payment Required based blockchain micropayments (client + server SDK)
 - **Plugin-first**: `pip install` and import — no side effects, no stdout noise
 
 ## Quick Start
 
 ### As a standalone agent (with Grok LLM)
 ```bash
+git clone https://github.com/ykhfree/block-claw.git && cd block-claw
 cp .env.example .env
 # Edit .env -> set GROK_API_KEY
 pip install -e ".[all,dev]"
@@ -31,6 +33,9 @@ BlockClaw: Airdropped 1.0 SOL to your wallet.
 
 You: Send 0.1 SOL to 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU
 BlockClaw: Sent 0.1 SOL. TX: 5Uj3...
+
+You: Pay for https://api.premium.ai/data
+BlockClaw: 402 Payment Required → Paid 0.50 USDC → Got data.
 ```
 
 ### As a plugin for your AI agent
@@ -64,16 +69,41 @@ toolkit = BlockClawToolkit(chains=["solana"], wallet_manager=wm)
 ## Installation
 
 ```bash
-pip install blockclaw                        # Core only
-pip install blockclaw[solana]                # + Solana
-pip install blockclaw[solana,evm,tron]       # + EVM + Tron
-pip install blockclaw[llm-openai]            # + Grok/OpenAI/Groq
-pip install blockclaw[llm-anthropic]         # + Claude
-pip install blockclaw[llm-google]            # + Gemini
-pip install blockclaw[llm]                   # + All LLM providers
-pip install blockclaw[all]                   # Everything
-pip install blockclaw[dev]                   # + test/lint tools
+# From GitHub (core only)
+pip install "git+https://github.com/ykhfree/block-claw.git"
+
+# With optional dependencies
+pip install "git+https://github.com/ykhfree/block-claw.git#egg=blockclaw[solana]"
+pip install "git+https://github.com/ykhfree/block-claw.git#egg=blockclaw[solana,evm,tron]"
+pip install "git+https://github.com/ykhfree/block-claw.git#egg=blockclaw[x402]"
+pip install "git+https://github.com/ykhfree/block-claw.git#egg=blockclaw[llm]"
+pip install "git+https://github.com/ykhfree/block-claw.git#egg=blockclaw[all]"
+
+# From source (development)
+git clone https://github.com/ykhfree/block-claw.git
+cd block-claw
+pip install -e ".[all,dev]"
 ```
+
+<details>
+<summary>Optional dependency groups</summary>
+
+| Group | Description |
+|-------|-------------|
+| `solana` | Solana (solders, solana) |
+| `evm` | Ethereum, Base (web3.py, eth-account) |
+| `tron` | Tron (tronpy) |
+| `sui` | Sui (pysui) |
+| `x402` | HTTP 402 protocol (httpx) |
+| `llm-openai` | Grok, OpenAI, Groq |
+| `llm-anthropic` | Claude |
+| `llm-google` | Gemini |
+| `llm` | All LLM providers |
+| `ledger` | Ledger hardware wallet (hidapi) |
+| `all` | Everything above |
+| `dev` | pytest, ruff |
+
+</details>
 
 ## Supported Chains
 
@@ -107,19 +137,26 @@ GROK_API_KEY=your_key_here
 
 # Blockchain
 BLOCKCLAW_DEFAULT_CHAIN=solana
-BLOCKCLAW_NETWORK=devnet
+BLOCKCLAW_NETWORK=devnet            # devnet, testnet, mainnet
+
+# Wallet private keys (optional — auto-generated if omitted)
+BLOCKCLAW_SOLANA_PRIVATE_KEY=your_solana_base58_private_key_here
+BLOCKCLAW_EVM_PRIVATE_KEY=your_0x_private_key_here
 ```
 
 ## Available Tools
 
-| Tool | Description |
-|------|-------------|
-| `blockclaw_get_balance` | Query native/token balance |
-| `blockclaw_send_transaction` | Send tokens to an address |
-| `blockclaw_swap_token` | Swap tokens via DEX aggregator (stub) |
-| `blockclaw_create_wallet` | Create a new software wallet |
-| `blockclaw_get_wallet_info` | Get active wallet info |
-| `blockclaw_airdrop` | Request free testnet tokens (Solana Devnet) |
+| Tool | Description | Category |
+|------|-------------|----------|
+| `blockclaw_get_balance` | Query native/token balance | blockchain |
+| `blockclaw_send_transaction` | Send tokens to an address | blockchain |
+| `blockclaw_swap_token` | Swap tokens via DEX aggregator (stub) | blockchain |
+| `blockclaw_create_wallet` | Create a new software wallet | blockchain |
+| `blockclaw_get_wallet_info` | Get active wallet info | blockchain |
+| `blockclaw_airdrop` | Request free testnet tokens (Solana Devnet) | blockchain |
+| `blockclaw_x402_pay` | Pay for x402-protected endpoint | x402 |
+| `blockclaw_x402_verify` | Verify x402 payment token | x402 |
+| `blockclaw_x402_policy` | View/update x402 payment policy | x402 |
 
 ## Architecture
 
@@ -131,12 +168,12 @@ User (natural language)
 [BlockClawToolkit] <- Main entry point + DI container
     |
 [ToolExecutor]     <- Framework-agnostic execution engine
-    |                  |
-[chains/]          [wallet/]
- |-- solana/        |-- base.py (Protocol)
- |-- evm/           |-- software.py
- |-- tron/          |-- ledger.py
- +-- sui/           +-- manager.py
+    |                  |                |              |
+[chains/]          [wallet/]        [x402/]        [rpc/]
+ |-- solana/        |-- base.py      |-- client.py   +-- manager.py (RPCManager)
+ |-- evm/           |-- software.py  |-- server.py
+ |-- tron/          |-- ledger.py    |-- policy.py
+ +-- sui/           +-- manager.py   +-- types.py
 ```
 
 External AI agents can skip BlockClawAgent and use BlockClawToolkit directly:
@@ -149,24 +186,107 @@ External AI Agent
 [BlockClawToolkit]
 ```
 
+## x402 Protocol (HTTP 402 Micropayments)
+
+BlockClaw supports the [x402 protocol](https://www.x402.org/) — AI agents can pay for API access and verify payments on-chain.
+
+### Via Agent (natural language)
+```
+You: Pay for https://api.premium.ai/data
+BlockClaw: Received 402 Payment Required. Paying 0.50 USDC on Base... Done.
+           Response: {"data": [...]}
+
+You: Show my payment policy
+BlockClaw: Auto-pay limit: $1.00 | Total limit: $100.00 | Spent: $0.50
+```
+
+### Via SDK (direct tool call)
+```python
+toolkit = BlockClawToolkit(chains=["base"])
+
+# Pay for x402-protected endpoint
+result = await toolkit.execute("blockclaw_x402_pay", url="https://api.example.com/data")
+
+# View spending policy
+policy = await toolkit.execute("blockclaw_x402_policy", action="view")
+```
+
+### Client: consume x402-protected APIs
+
+```python
+from blockclaw import BlockClawToolkit
+from blockclaw.x402 import X402Client, PaymentPolicy
+
+toolkit = BlockClawToolkit(chains=["ethereum", "base"])
+
+client = X402Client(
+    chain_registry=toolkit.chain_registry,
+    wallet_manager=toolkit.wallet_manager,
+    policy=PaymentPolicy(max_auto_amount_usd=1.0),
+)
+
+# Automatically handles 402 → pay → retry
+response = await client.request("GET", "https://api.example.com/premium")
+```
+
+### Server: verify payments (SDK, no framework dependency)
+
+```python
+from blockclaw.x402 import X402Verifier
+from blockclaw.types import ChainId, TokenAmount
+
+verifier = X402Verifier(chain_registry, rpc_manager)
+
+# Generate 402 challenge
+challenge = verifier.generate_402_response(
+    recipient="0x...", chain=ChainId.ETHEREUM,
+    token="USDC", amount=TokenAmount(1_000_000, 6, "USDC"),
+)
+
+# Verify payment token from client
+result = await verifier.verify_payment(
+    payment_token=request.headers["X-PAYMENT-TOKEN"],
+    expected_recipient="0x...",
+    expected_chain=ChainId.ETHEREUM,
+    min_amount=TokenAmount(1_000_000, 6, "USDC"),
+)
+```
+
+### Policy control
+
+```python
+from blockclaw.types import ChainId
+from blockclaw.x402 import PaymentPolicy
+
+policy = PaymentPolicy(
+    max_auto_amount_usd=1.0,       # Auto-pay up to $1
+    max_total_amount_usd=100.0,    # Cumulative spend limit
+    allowed_chains={ChainId.ETHEREUM, ChainId.BASE},
+    allowed_domains={"api.trusted.com"},
+    blocked_domains={"evil.com"},
+    allowed_tokens={"USDC", "USDT"},
+)
+```
+
 ## Tech Stack
 - **Language**: Python 3.10+
 - **LLM**: OpenAI SDK, Anthropic SDK, Google GenAI SDK
 - **Blockchain**: solders (Solana), web3.py (Ethereum/Base), tronpy (Tron), JSON-RPC (Sui)
+- **x402**: httpx (HTTP 402 protocol client)
 - **Hardware**: hidapi (Ledger)
 - **Core**: pydantic, pydantic-settings
-- **Testing**: pytest (125 tests), ruff
+- **Testing**: pytest (363 tests), ruff
 
 ## Development
 
 ```bash
 pip install -e ".[all,dev]"
-pytest tests/ -v             # 125 tests
+pytest tests/ -v             # 363 tests
 ruff check blockclaw/
 python scripts/test_devnet.py  # Solana Devnet integration test
 ```
 
 ---
 
-**Status**: 5-chain real RPC + Multi-LLM integration complete  
+**Status**: 5-chain real RPC + Multi-LLM + x402 protocol integration complete  
 **Next**: Jupiter DEX swap (Solana), Uniswap (EVM), Ledger APDU commands, long-term memory
