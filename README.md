@@ -5,6 +5,24 @@
 BlockClaw lets AI agents safely perform blockchain operations through natural language.
 Use it as a **plugin** for your existing AI agent, or run the **built-in agent** standalone.
 
+### x402 Protocol — AI Agent Micropayments
+
+BlockClaw implements the [x402 protocol](https://www.x402.org/) — the HTTP 402 Payment Required standard for blockchain micropayments. AI agents can **automatically pay** for premium API access and **verify payments** on-chain, enabling a new economy where agents transact autonomously.
+
+```
+Agent → HTTP Request → 402 Payment Required → On-chain Payment → Retry with Proof → Response
+```
+
+- **Client SDK**: Detect 402 challenges, evaluate spending policy, pay on-chain, retry with proof — all in one `await client.request()`
+- **Server SDK**: Generate 402 challenges, verify payment tokens, prevent double-spend — framework-agnostic
+- **Policy Engine**: Auto-pay limits, cumulative spend caps, domain whitelist/blacklist, chain/token restrictions
+- **Multi-chain**: Pay with USDC/USDT on Ethereum, Base, Solana, Tron, Sui
+
+> ```
+> You: Pay for https://api.premium.ai/data
+> BlockClaw: 402 Payment Required → Paid 0.50 USDC on Base → Got data.
+> ```
+
 ## Features
 - **Multi-LLM**: Grok, OpenAI, Claude, Gemini, Groq — switch provider with one env var
 - **Framework-agnostic**: LangChain, OpenAI function calling, CrewAI, AutoGen, or direct SDK
