@@ -29,7 +29,6 @@ Agent → HTTP Request → 402 Payment Required → On-chain Payment → Retry w
 - **Multi-chain**: Solana, Ethereum, Base, Tron, Sui — real RPC on all chains
 - **Wallet abstraction**: Software Wallet (Ledger Hardware Wallet experimental — APDU stub)
 - **x402 Protocol**: HTTP 402 Payment Required based blockchain micropayments (client + server SDK)
-- **Plugin-first**: `pip install` and import — no side effects, no stdout noise
 
 ## Quick Start
 
