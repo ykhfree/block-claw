@@ -272,6 +272,29 @@ result = await verifier.verify_payment(
 )
 ```
 
+### Agent-to-Agent Transaction Simulation (Test)
+
+End-to-end simulation of Buyer-Seller agent interactions via the x402 protocol over Solana (`tests/test_x402/test_agent_simulation.py`).
+
+```
+BuyerAgent (X402Client) ←→ MockTransport ←→ SellerAgent (X402Verifier)
+                         ↕                           ↕
+                   Shared FakeChainClient (Solana)
+```
+
+| Scenario | Description |
+|----------|-------------|
+| **Happy Path** | 402 challenge → auto-pay → on-chain verification → resource delivery |
+| **Policy DENY** | Blocked domain, disallowed chain, cumulative spend limit exceeded |
+| **Payment Failed** | On-chain tx failure (insufficient funds, RPC error) |
+| **Double Spend** | Same tx_hash rejected on second verification |
+| **Require Approval** | Approval callback accept/deny/missing |
+| **Expired Challenge** | Expired 402 challenge rejected before payment |
+
+```bash
+pytest tests/test_x402/test_agent_simulation.py -v
+```
+
 ### Policy control
 
 ```python
@@ -295,13 +318,13 @@ policy = PaymentPolicy(
 - **x402**: httpx (HTTP 402 protocol client)
 - **Hardware**: hidapi (Ledger)
 - **Core**: pydantic, pydantic-settings
-- **Testing**: pytest (412 tests), ruff
+- **Testing**: pytest, ruff
 
 ## Development
 
 ```bash
 pip install -e ".[all,dev]"
-pytest tests/ -v             # 412 tests
+pytest tests/ -v
 ruff check blockclaw/
 python scripts/test_devnet.py  # Solana Devnet integration test
 ```
