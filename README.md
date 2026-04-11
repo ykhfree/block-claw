@@ -2,26 +2,8 @@
 
 **AI Agent blockchain plugin — access any chain from any AI framework.**
 
-BlockClaw lets AI agents safely perform blockchain operations through natural language.
-Use it as a **plugin** for your existing AI agent, or run the **built-in agent** standalone.
-
-### x402 Protocol — AI Agent Micropayments
-
-BlockClaw implements the [x402 protocol](https://www.x402.org/) — the HTTP 402 Payment Required standard for blockchain micropayments. AI agents can **automatically pay** for premium API access and **verify payments** on-chain, enabling a new economy where agents transact autonomously.
-
-```
-Agent → HTTP Request → 402 Payment Required → On-chain Payment → Retry with Proof → Response
-```
-
-- **Client SDK**: Detect 402 challenges, evaluate spending policy, pay on-chain, retry with proof — all in one `await client.request()`
-- **Server SDK**: Generate 402 challenges, verify payment tokens on-chain (recipient/amount/finality), prevent double-spend — framework-agnostic
-- **Policy Engine**: Auto-pay limits, cumulative spend caps, domain whitelist/blacklist, chain/token restrictions, USD price resolution via PriceFeed
-- **Multi-chain**: Pay with USDC/USDT on Ethereum, Base, Solana, Tron, Sui
-
-> ```
-> You: Pay for https://api.premium.ai/data
-> BlockClaw: 402 Payment Required → Paid 0.50 USDC on Base → Got data.
-> ```
+BlockClaw lets AI agents perform blockchain operations across multiple chains — as a plugin for your framework or a standalone agent.
+Built-in [x402 protocol](https://www.x402.org/) support lets agents **automatically pay** for premium APIs and **verify payments** on-chain.
 
 ## Features
 - **Multi-LLM**: Grok, OpenAI, Claude, Gemini, Groq — switch provider with one env var
@@ -159,6 +141,8 @@ BLOCKCLAW_NETWORK=devnet            # devnet, testnet, mainnet
 # Wallet private keys (optional — auto-generated if omitted)
 BLOCKCLAW_SOLANA_PRIVATE_KEY=your_solana_base58_private_key_here
 BLOCKCLAW_EVM_PRIVATE_KEY=your_0x_private_key_here
+BLOCKCLAW_TRON_PRIVATE_KEY=your_tron_hex_private_key_here
+BLOCKCLAW_SUI_PRIVATE_KEY=your_sui_private_key_here
 ```
 
 ## Available Tools
@@ -206,7 +190,16 @@ External AI Agent
 
 ## x402 Protocol (HTTP 402 Micropayments)
 
-BlockClaw supports the [x402 protocol](https://www.x402.org/) — AI agents can pay for API access and verify payments on-chain.
+BlockClaw implements the [x402 protocol](https://www.x402.org/) — the HTTP 402 Payment Required standard for blockchain micropayments. AI agents can automatically pay for premium API access and verify payments on-chain.
+
+```
+Agent → HTTP Request → 402 Payment Required → On-chain Payment → Retry with Proof → Response
+```
+
+- **Client SDK**: Detect 402 challenges, evaluate spending policy, pay on-chain, retry with proof — all in one `await client.request()`
+- **Server SDK**: Generate 402 challenges, verify payment tokens on-chain (recipient/amount/finality), prevent double-spend — framework-agnostic
+- **Policy Engine**: Auto-pay limits, cumulative spend caps, domain whitelist/blacklist, chain/token restrictions, USD price resolution via PriceFeed
+- **Multi-chain**: Pay with USDC/USDT on Ethereum, Base, Solana, Tron, Sui
 
 ### Via Agent (natural language)
 ```
@@ -268,6 +261,7 @@ result = await verifier.verify_payment(
     expected_recipient="0x...",
     expected_chain=ChainId.ETHEREUM,
     min_amount=TokenAmount(1_000_000, 6, "USDC"),
+    expected_token="USDC",  # optional: reject if token type mismatches
 )
 ```
 
