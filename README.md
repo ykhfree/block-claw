@@ -32,7 +32,7 @@ Agent → HTTP Request → 402 Payment Required → On-chain Payment → Retry w
 
 ## Quick Start
 
-### As a standalone agent (with Grok LLM)
+### As a standalone agent (with Any LLM)
 ```bash
 git clone https://github.com/ykhfree/block-claw.git && cd block-claw
 cp .env.example .env
