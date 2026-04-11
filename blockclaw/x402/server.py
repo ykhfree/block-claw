@@ -17,6 +17,15 @@ from blockclaw.rpc.manager import RPCManager
 from blockclaw.types import ChainId, Network, TokenAmount
 from blockclaw.x402.types import VerificationResult, X402ChallengeResponse, X402PaymentReceipt
 
+# Maps "native" alias to each chain's actual token symbol
+_NATIVE_SYMBOLS: dict[ChainId, str] = {
+    ChainId.SOLANA: "SOL",
+    ChainId.ETHEREUM: "ETH",
+    ChainId.BASE: "ETH",
+    ChainId.TRON: "TRX",
+    ChainId.SUI: "SUI",
+}
+
 logger = logging.getLogger(__name__)
 
 
@@ -84,6 +93,7 @@ class X402Verifier:
         expected_recipient: str,
         expected_chain: ChainId,
         min_amount: TokenAmount,
+        expected_token: str | None = None,
     ) -> VerificationResult:
         """Verify that *payment_token* represents a valid on-chain payment.
 
@@ -133,6 +143,7 @@ class X402Verifier:
                 expected_recipient=expected_recipient,
                 expected_chain=expected_chain,
                 min_amount=min_amount,
+                expected_token=expected_token,
             )
         except X402VerificationError as exc:
             self._used_tx_hashes.discard(tx_hash)  # Rollback reservation
@@ -157,6 +168,7 @@ class X402Verifier:
         expected_recipient: str,
         expected_chain: ChainId,
         min_amount: TokenAmount,
+        expected_token: str | None = None,
     ) -> X402PaymentReceipt:
         """Look up a transaction on-chain and verify payment conditions.
 
@@ -203,13 +215,34 @@ class X402Verifier:
                 ),
             )
 
-        # Verify the transferred amount meets the minimum
-        if info.amount.amount < min_amount.amount:
+        # Verify the token type matches (when specified)
+        if expected_token is not None:
+            # Resolve "native" to the chain's actual symbol
+            resolved_token = expected_token
+            if expected_token.lower() == "native":
+                resolved_token = _NATIVE_SYMBOLS.get(expected_chain, expected_token)
+            if info.amount.symbol.upper() != resolved_token.upper():
+                raise X402VerificationError(
+                    tx_hash=tx_hash,
+                    reason=(
+                        f"token mismatch: expected {resolved_token!r},"
+                        f" got {info.amount.symbol!r}"
+                    ),
+                )
+
+        # Verify the transferred amount meets the minimum.
+        # Use exact integer arithmetic with cross-decimal normalization
+        # to avoid float rounding (e.g. 10^18 - 1 rounding to 1.0).
+        max_dec = max(info.amount.decimals, min_amount.decimals)
+        info_scaled = info.amount.amount * (10 ** (max_dec - info.amount.decimals))
+        min_scaled = min_amount.amount * (10 ** (max_dec - min_amount.decimals))
+        if info_scaled < min_scaled:
             raise X402VerificationError(
                 tx_hash=tx_hash,
                 reason=(
-                    f"insufficient amount: expected >= {min_amount.amount},"
-                    f" got {info.amount.amount}"
+                    f"insufficient amount: expected >= {min_amount.amount}"
+                    f" (decimals={min_amount.decimals}),"
+                    f" got {info.amount.amount} (decimals={info.amount.decimals})"
                 ),
             )
 

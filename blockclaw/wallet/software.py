@@ -31,13 +31,23 @@ class SoftwareWallet:
         if self._chain == ChainId.SOLANA:
             from solders.keypair import Keypair
 
-            kp = Keypair.from_base58_string(self._private_key)
+            # Try hex first (BlockClaw's own export format), then base58
+            try:
+                secret_bytes = bytes.fromhex(self._private_key)
+                kp = Keypair.from_seed(secret_bytes[:32])
+            except (ValueError, Exception):
+                kp = Keypair.from_base58_string(self._private_key)
             self._address = str(kp.pubkey())
         elif self._chain == ChainId.TRON:
             from tronpy.keys import PrivateKey
 
             pk = PrivateKey(bytes.fromhex(self._private_key))
             self._address = pk.public_key.to_base58check_address()
+        elif self._chain == ChainId.SUI:
+            raise NotImplementedError(
+                "Loading Sui wallets from private key is not yet supported. "
+                "Use SoftwareWallet(chain=ChainId.SUI) for auto-generated wallets."
+            )
         else:
             from eth_account import Account
 

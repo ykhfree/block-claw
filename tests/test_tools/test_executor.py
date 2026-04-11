@@ -1,15 +1,16 @@
 """Tests for ToolExecutor."""
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 from blockclaw.chains.registry import ChainRegistry
 from blockclaw.chains.solana.client import SolanaChainClient
 from blockclaw.errors import ToolNotFoundError
 from blockclaw.tools.executor import ToolExecutor
-from blockclaw.types import ChainId, TokenAmount, TransactionResult
+from blockclaw.types import ChainId, TransactionResult
 from blockclaw.wallet.manager import WalletManager
 from blockclaw.wallet.software import SoftwareWallet
 
@@ -127,3 +128,99 @@ class TestToolExecutor:
             result = await executor.execute("blockclaw_airdrop", chain="solana", amount=1.0)
             assert "Airdropped" in result
             assert "1.0 SOL" in result
+
+    @pytest.mark.asyncio
+    async def test_send_transaction_usdc_uses_6_decimals(self, executor):
+        """USDC should use 6 decimals, not 18."""
+        from unittest.mock import AsyncMock
+        chain_id = ChainId.SOLANA
+        client = executor._chains.get(chain_id)
+        client.send_transaction = AsyncMock(
+            return_value=TransactionResult(success=True, tx_hash="tx1", chain=chain_id)
+        )
+        await executor.execute(
+            "blockclaw_send_transaction",
+            chain="solana", to="ReceiverAddr", amount=1.0, token="USDC",
+        )
+        call_args = client.send_transaction.call_args
+        token_amount = call_args[0][2]  # 3rd positional arg
+        assert token_amount.decimals == 6
+        assert token_amount.amount == 1_000_000  # 1.0 * 10^6
+
+    @pytest.mark.asyncio
+    async def test_swap_token_usdc_uses_6_decimals(self, executor):
+        """Swap with USDC should use 6 decimals."""
+        from unittest.mock import AsyncMock
+        chain_id = ChainId.SOLANA
+        client = executor._chains.get(chain_id)
+        client.swap = AsyncMock(
+            return_value=TransactionResult(
+                success=False, tx_hash=None, chain=chain_id, error="stub",
+            )
+        )
+        await executor.execute(
+            "blockclaw_swap_token",
+            chain="solana", from_token="USDC", to_token="SOL", amount=5.0,
+        )
+        call_args = client.swap.call_args
+        token_amount = call_args[0][3]  # 4th positional arg
+        assert token_amount.decimals == 6
+        assert token_amount.amount == 5_000_000
+
+
+class TestX402PayResponseBody:
+    @pytest.fixture
+    def executor(self):
+        wm = WalletManager()
+        wm.add_wallet(SoftwareWallet(chain=ChainId.SOLANA))
+        reg = ChainRegistry()
+        reg.register(ChainId.SOLANA, SolanaChainClient)
+        return ToolExecutor(chain_registry=reg, wallet_manager=wm)
+
+    @pytest.mark.asyncio
+    async def test_x402_pay_returns_json_body(self, executor):
+        """x402_pay should include JSON response body in result."""
+        mock_response = httpx.Response(
+            status_code=200,
+            json={"data": "premium content", "score": 42},
+            headers={"content-type": "application/json"},
+            request=httpx.Request("GET", "https://api.example.com/data"),
+        )
+        mock_client = MagicMock()
+        mock_client.request = AsyncMock(return_value=mock_response)
+        with patch.object(executor, "_get_x402_client", return_value=mock_client):
+            result = await executor.execute("blockclaw_x402_pay", url="https://api.example.com/data")
+        assert "premium content" in result
+        assert "42" in result
+
+    @pytest.mark.asyncio
+    async def test_x402_pay_returns_text_body(self, executor):
+        """x402_pay should include text response body in result."""
+        mock_response = httpx.Response(
+            status_code=200,
+            text="Hello premium world",
+            headers={"content-type": "text/plain"},
+            request=httpx.Request("GET", "https://api.example.com/text"),
+        )
+        mock_client = MagicMock()
+        mock_client.request = AsyncMock(return_value=mock_response)
+        with patch.object(executor, "_get_x402_client", return_value=mock_client):
+            result = await executor.execute("blockclaw_x402_pay", url="https://api.example.com/text")
+        assert "Hello premium world" in result
+
+    @pytest.mark.asyncio
+    async def test_x402_pay_truncates_large_body(self, executor):
+        """Very large responses should be truncated."""
+        large_text = "x" * 10000
+        mock_response = httpx.Response(
+            status_code=200,
+            text=large_text,
+            headers={"content-type": "text/plain"},
+            request=httpx.Request("GET", "https://api.example.com/large"),
+        )
+        mock_client = MagicMock()
+        mock_client.request = AsyncMock(return_value=mock_response)
+        with patch.object(executor, "_get_x402_client", return_value=mock_client):
+            result = await executor.execute("blockclaw_x402_pay", url="https://api.example.com/large")
+        assert "truncated" in result.lower()
+        assert len(result) < 10000

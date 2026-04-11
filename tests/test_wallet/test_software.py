@@ -64,3 +64,24 @@ class TestSoftwareWallet:
         result = w.sign_transaction({"dummy": "tx"})
         assert isinstance(result, str)
         assert len(result) > 0
+
+
+class TestSolanaKeyRoundTrip:
+    """Exported hex keys should be re-importable."""
+
+    def test_hex_key_round_trip(self):
+        """A wallet created randomly exports hex; loading that hex should give same address."""
+        w1 = SoftwareWallet(chain=ChainId.SOLANA)
+        exported_hex = w1.export_private_key()
+        # exported_hex is kp.secret().hex() — load it back
+        w2 = SoftwareWallet(chain=ChainId.SOLANA, private_key=exported_hex)
+        assert w2.get_address() == w1.get_address()
+
+
+class TestSuiKeyLoading:
+    """Sui should not silently derive an Ethereum address."""
+
+    def test_sui_private_key_raises_not_implemented(self):
+        """Loading a Sui wallet from private key should raise, not use EVM loader."""
+        with pytest.raises(NotImplementedError, match="[Ss]ui"):
+            SoftwareWallet(chain=ChainId.SUI, private_key="deadbeef" * 8)

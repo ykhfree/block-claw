@@ -65,6 +65,8 @@ class BlockClawConfig(BaseSettings):
     # Wallet keys (optional — for software wallet auto-init)
     solana_private_key: str | None = None
     evm_private_key: str | None = None
+    tron_private_key: str | None = None
+    sui_private_key: str | None = None
 
     def get_llm_base_url(self) -> str:
         """Return the LLM API base URL, auto-resolved from provider if not set."""

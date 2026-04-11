@@ -854,6 +854,245 @@ class TestVerifyPaymentOnChain:
         assert "finalized" in result.error.lower()
 
 
+class TestVerifyPaymentTokenValidation:
+    """Tests for token type verification in verify_payment."""
+
+    def _make_verifier(self, client: FakeChainClient) -> X402Verifier:
+        reg = ChainRegistry()
+        reg.register(client.chain_id, lambda: client)
+        reg.get(client.chain_id)
+        rpc = RPCManager(network=Network.MAINNET)
+        return X402Verifier(chain_registry=reg, rpc_manager=rpc)
+
+    @pytest.mark.asyncio
+    async def test_token_mismatch_rejected(self):
+        """Paying with wrong token type should fail verification."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        client._tx_store["0xTx"] = TransactionInfo(
+            tx_hash="0xTx",
+            chain=ChainId.ETHEREUM,
+            sender="0xPayer",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=1_000_000_000_000_000_000, decimals=18, symbol="ETH"),
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+            expected_token="USDC",
+        )
+        assert result.valid is False
+        assert "token" in result.error.lower()
+
+    @pytest.mark.asyncio
+    async def test_token_match_succeeds(self):
+        """Matching token type should pass."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        client._tx_store["0xTx"] = TransactionInfo(
+            tx_hash="0xTx",
+            chain=ChainId.ETHEREUM,
+            sender="0xPayer",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=1_000_000, decimals=6, symbol="USDC"),
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+            expected_token="USDC",
+        )
+        assert result.valid is True
+
+    @pytest.mark.asyncio
+    async def test_amount_comparison_uses_human_readable(self):
+        """Amount check should compare normalized values, not raw integers."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        # 0.5 ETH = 5e17 wei, human_readable = 0.5
+        client._tx_store["0xTx"] = TransactionInfo(
+            tx_hash="0xTx",
+            chain=ChainId.ETHEREUM,
+            sender="0xPayer",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=500_000_000_000_000_000, decimals=18, symbol="ETH"),
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
+        verifier = self._make_verifier(client)
+        # min 1.0 USDC = 1e6 raw, human_readable = 1.0
+        # Old check: 5e17 > 1e6 would PASS (wrong!)
+        # New check: 0.5 < 1.0 should FAIL (correct!)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is False
+        assert "amount" in result.error.lower()
+
+    @pytest.mark.asyncio
+    async def test_without_expected_token_skips_token_check(self):
+        """Backward compatibility: no expected_token means skip token type check."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is True
+
+
+class TestVerifyPaymentPrecision:
+    """Tests for exact integer amount comparison (no float rounding)."""
+
+    def _make_verifier(self, client: FakeChainClient) -> X402Verifier:
+        reg = ChainRegistry()
+        reg.register(client.chain_id, lambda: client)
+        reg.get(client.chain_id)
+        rpc = RPCManager(network=Network.MAINNET)
+        return X402Verifier(chain_registry=reg, rpc_manager=rpc)
+
+    @pytest.mark.asyncio
+    async def test_one_wei_short_rejected(self):
+        """Payment short by 1 wei must be rejected (no float rounding)."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        # Exactly 1 wei short of 1.0 ETH
+        client._tx_store["0xTx"] = TransactionInfo(
+            tx_hash="0xTx",
+            chain=ChainId.ETHEREUM,
+            sender="0xPayer",
+            recipient="0xRecipient",
+            amount=TokenAmount(
+                amount=10**18 - 1, decimals=18, symbol="ETH",
+            ),
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=10**18, decimals=18, symbol="ETH")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is False
+        assert "amount" in result.error.lower()
+
+    @pytest.mark.asyncio
+    async def test_exact_amount_accepted(self):
+        """Payment of exactly the minimum amount should pass."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        client._tx_store["0xTx"] = TransactionInfo(
+            tx_hash="0xTx",
+            chain=ChainId.ETHEREUM,
+            sender="0xPayer",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=10**18, decimals=18, symbol="ETH"),
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=10**18, decimals=18, symbol="ETH")
+
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+        )
+        assert result.valid is True
+
+
+class TestVerifyPaymentNativeToken:
+    """Tests for native token alias resolution."""
+
+    def _make_verifier(self, client: FakeChainClient) -> X402Verifier:
+        reg = ChainRegistry()
+        reg.register(client.chain_id, lambda: client)
+        reg.get(client.chain_id)
+        rpc = RPCManager(network=Network.MAINNET)
+        return X402Verifier(chain_registry=reg, rpc_manager=rpc)
+
+    @pytest.mark.asyncio
+    async def test_native_token_matches_chain_symbol(self):
+        """expected_token='native' should match chain's actual symbol (e.g. SOL)."""
+        client = FakeChainClient(ChainId.SOLANA)
+        client._tx_store["SolTx"] = TransactionInfo(
+            tx_hash="SolTx",
+            chain=ChainId.SOLANA,
+            sender="SolPayer",
+            recipient="SolRecipient",
+            amount=TokenAmount(amount=1_000_000_000, decimals=9, symbol="SOL"),
+            success=True,
+            confirmations=32,
+            finalized=True,
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000_000, decimals=9, symbol="SOL")
+
+        result = await verifier.verify_payment(
+            payment_token="SolTx",
+            expected_recipient="SolRecipient",
+            expected_chain=ChainId.SOLANA,
+            min_amount=min_amount,
+            expected_token="native",
+        )
+        assert result.valid is True
+
+    @pytest.mark.asyncio
+    async def test_native_token_mismatch_with_wrong_chain(self):
+        """expected_token='native' on ETH chain should NOT match SOL symbol."""
+        client = FakeChainClient(ChainId.ETHEREUM)
+        client._tx_store["0xTx"] = TransactionInfo(
+            tx_hash="0xTx",
+            chain=ChainId.ETHEREUM,
+            sender="0xPayer",
+            recipient="0xRecipient",
+            amount=TokenAmount(amount=1_000_000, decimals=6, symbol="USDC"),
+            success=True,
+            confirmations=12,
+            finalized=True,
+        )
+        verifier = self._make_verifier(client)
+        min_amount = TokenAmount(amount=1_000_000, decimals=6, symbol="USDC")
+
+        # native on Ethereum = ETH, but tx has USDC → mismatch
+        result = await verifier.verify_payment(
+            payment_token="0xTx",
+            expected_recipient="0xRecipient",
+            expected_chain=ChainId.ETHEREUM,
+            min_amount=min_amount,
+            expected_token="native",
+        )
+        assert result.valid is False
+        assert "token" in result.error.lower()
+
+
 class TestPackageExports:
     """Verify X402Verifier is properly exported from the x402 package."""
 

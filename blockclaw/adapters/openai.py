@@ -12,6 +12,23 @@ from collections.abc import Callable
 from blockclaw.tools.definitions import ALL_TOOLS, ToolDefinition, ToolParameter
 from blockclaw.tools.executor import ToolExecutor
 
+
+def _run_sync(make_coro):
+    """Run coroutine synchronously; raise clear error if already in an event loop.
+
+    Accepts a zero-arg callable that returns a coroutine, so the coroutine is
+    only created after the event-loop check passes (avoids unawaited-coroutine warnings).
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(make_coro())
+    raise RuntimeError(
+        "Cannot call synchronous BlockClaw handler inside a running asyncio event loop. "
+        "Use the async variant instead: await handler.async_handle(...)"
+    )
+
+
 _TYPE_MAP = {
     "string": "string",
     "number": "number",
@@ -68,7 +85,7 @@ def create_handler(executor: ToolExecutor) -> Callable:
     def handle(tool_call: dict) -> str:
         name = tool_call["function"]["name"]
         args = json.loads(tool_call["function"]["arguments"])
-        return asyncio.run(executor.execute(name, **args))
+        return _run_sync(lambda: executor.execute(name, **args))
 
     handle.async_handle = _handle_async  # type: ignore
     return handle

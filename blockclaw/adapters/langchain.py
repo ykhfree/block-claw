@@ -12,6 +12,23 @@ from pydantic import Field, create_model
 from blockclaw.tools.definitions import ALL_TOOLS, ToolDefinition
 from blockclaw.tools.executor import ToolExecutor
 
+
+def _run_sync(make_coro):
+    """Run coroutine synchronously; raise clear error if already in an event loop.
+
+    Accepts a zero-arg callable that returns a coroutine, so the coroutine is
+    only created after the event-loop check passes (avoids unawaited-coroutine warnings).
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(make_coro())
+    raise RuntimeError(
+        "Cannot call synchronous BlockClaw handler inside a running asyncio event loop. "
+        "Use the async variant instead: await tool.ainvoke(...)"
+    )
+
+
 _TYPE_MAP = {
     "string": str,
     "number": float,
@@ -50,7 +67,7 @@ def to_langchain_tools(
             return await executor.execute(_name, **kwargs)
 
         def _call(_name=name, **kwargs):
-            return asyncio.run(executor.execute(_name, **kwargs))
+            return _run_sync(lambda: executor.execute(_name, **kwargs))
 
         tool = StructuredTool.from_function(
             func=_call,
