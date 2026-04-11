@@ -94,8 +94,7 @@ class ToolExecutor:
         wallet = self._wallets.get_wallet(chain_id)
 
         # Convert human-readable amount to token amount
-        # TODO: Fetch actual decimals from chain for the token
-        decimals = 9 if chain_id == ChainId.SOLANA else 18
+        decimals = _token_decimals(token, chain_id)
         symbol = token.upper() if token != "native" else chain_id.value.upper()
         token_amount = TokenAmount(
             amount=int(amount * (10**decimals)), decimals=decimals, symbol=symbol
@@ -113,7 +112,7 @@ class ToolExecutor:
         client = self._chains.get(chain_id)
         wallet = self._wallets.get_wallet(chain_id)
 
-        decimals = 9 if chain_id == ChainId.SOLANA else 18
+        decimals = _token_decimals(from_token, chain_id)
         token_amount = TokenAmount(
             amount=int(amount * (10**decimals)), decimals=decimals, symbol=from_token.upper()
         )
@@ -235,9 +234,28 @@ class ToolExecutor:
         client = self._get_x402_client(force_approve=force_approve)
         try:
             response = await client.request(method, url)
+            content_type = response.headers.get("content-type", "")
+
+            if "application/json" in content_type:
+                try:
+                    import json as _json
+                    body_str = _json.dumps(response.json(), indent=2)
+                except Exception:
+                    body_str = response.text
+            else:
+                body_str = response.text
+
+            # Truncate large responses to avoid overwhelming LLM context
+            max_len = 8000
+            if len(body_str) > max_len:
+                body_str = (
+                    body_str[:max_len]
+                    + f"\n... (truncated, {len(response.content)} bytes total)"
+                )
+
             return (
-                f"Request to {url} completed with status {response.status_code}. "
-                f"Body length: {len(response.content)} bytes."
+                f"Request to {url} completed with status {response.status_code}.\n\n"
+                f"{body_str}"
             )
         except Exception as exc:
             return f"x402 payment request failed for {url}: {exc}"
@@ -268,6 +286,7 @@ class ToolExecutor:
             expected_recipient=recipient,
             expected_chain=chain_id,
             min_amount=min_token_amount,
+            expected_token=token,
         )
 
         if result.valid:

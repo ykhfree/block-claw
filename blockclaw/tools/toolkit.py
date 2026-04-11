@@ -103,9 +103,25 @@ class BlockClawToolkit:
             ChainId(c) if isinstance(c, str) else c
             for c in (chains or self._config.enabled_chains)
         ]
+        key_map = {
+            ChainId.SOLANA: self._config.solana_private_key,
+            ChainId.ETHEREUM: self._config.evm_private_key,
+            ChainId.BASE: self._config.evm_private_key,
+            ChainId.TRON: self._config.tron_private_key,
+            ChainId.SUI: self._config.sui_private_key,
+        }
         for chain_id in requested:
             if not self._wallet_manager.list_wallets(chain_id):
-                wallet = SoftwareWallet(chain=chain_id)
+                pk = key_map.get(chain_id)
+                try:
+                    wallet = SoftwareWallet(chain=chain_id, private_key=pk)
+                except (ValueError, Exception) as exc:
+                    # Invalid key (e.g. placeholder in .env) — fall back to random wallet
+                    logger.warning(
+                        "Failed to load private key for %s (%s), generating random wallet",
+                        chain_id.value, exc,
+                    )
+                    wallet = SoftwareWallet(chain=chain_id)
                 self._wallet_manager.add_wallet(wallet)
                 logger.debug("Auto-created wallet for %s", chain_id.value)
 

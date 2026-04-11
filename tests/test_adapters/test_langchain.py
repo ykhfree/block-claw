@@ -1,6 +1,8 @@
 """Tests for LangChain adapter."""
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 
 from blockclaw.adapters.langchain import to_langchain_tools
@@ -11,6 +13,8 @@ from blockclaw.tools.executor import ToolExecutor
 from blockclaw.types import ChainId
 from blockclaw.wallet.manager import WalletManager
 from blockclaw.wallet.software import SoftwareWallet
+
+_BALANCE_RESP = {"result": {"value": 1_230_000_000}}
 
 
 @pytest.fixture
@@ -48,5 +52,17 @@ class TestLangChainAdapter:
     async def test_tool_async_invoke(self, executor):
         tools = to_langchain_tools(executor)
         get_balance = next(t for t in tools if t.name == "blockclaw_get_balance")
-        result = await get_balance.ainvoke({"chain": "solana"})
+        client = executor._chains.get(ChainId.SOLANA)
+        with patch.object(client, "_rpc_request", return_value=_BALANCE_RESP):
+            result = await get_balance.ainvoke({"chain": "solana"})
         assert "SOL" in result
+
+
+class TestLangChainSyncSafety:
+    @pytest.mark.asyncio
+    async def test_sync_call_in_running_loop_raises_clear_error(self, executor):
+        """Running sync handler inside event loop should raise clear error."""
+        tools = to_langchain_tools(executor)
+        get_balance = next(t for t in tools if t.name == "blockclaw_get_balance")
+        with pytest.raises(RuntimeError, match="async"):
+            get_balance.invoke({"chain": "solana"})
