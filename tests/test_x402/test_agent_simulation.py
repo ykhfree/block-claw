@@ -274,6 +274,38 @@ class TestHappyPath:
     """Full 402 -> payment -> 200 lifecycle between Buyer and Seller agents."""
 
     @pytest.mark.asyncio
+    async def test_seller_returns_402_challenge_without_payment_token(self):
+        """Seller responds with 402 and valid challenge body when no token is present."""
+        _, seller, _ = _build_buyer_seller()
+        raw_request = httpx.Request("GET", RESOURCE_URL)
+
+        response = seller.http_handler(raw_request)
+
+        assert response.status_code == 402
+        body = response.json()
+        assert body["recipient"] == SELLER_ADDRESS
+        assert body["chain"] == ChainId.SOLANA.value
+        assert body["token"] == "USDC"
+        assert body["amount"]["amount"] == PAYMENT_AMOUNT.amount
+        assert body["amount"]["decimals"] == PAYMENT_AMOUNT.decimals
+        assert body["amount"]["symbol"] == PAYMENT_AMOUNT.symbol
+        assert "expires_at" in body
+
+    @pytest.mark.asyncio
+    async def test_seller_returns_200_with_valid_payment_token(self):
+        """Seller responds with 200 and resource when a payment token is present."""
+        _, seller, _ = _build_buyer_seller()
+        raw_request = httpx.Request(
+            "GET", RESOURCE_URL, headers={"x-payment-token": TX_HASH},
+        )
+
+        response = seller.http_handler(raw_request)
+
+        assert response.status_code == 200
+        assert response.json() == RESOURCE_PAYLOAD
+        assert seller.received_tokens == [TX_HASH]
+
+    @pytest.mark.asyncio
     async def test_buyer_pays_seller_and_receives_resource(self):
         """Buyer sends GET, receives 402, auto-pays, retries, gets 200."""
         buyer, seller, _ = _build_buyer_seller()
